@@ -81,6 +81,11 @@ input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(-
 .rank li .who small.qtd{margin-left:6px}
 .err{color:var(--warn);font-size:14px;margin:0}
 [hidden]{display:none!important}
+.ao-vivo{position:sticky;top:calc(env(safe-area-inset-top,0px) + 62px);z-index:6;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:var(--spot);color:var(--ink);box-shadow:0 8px 24px rgba(230,57,70,.35)}
+.av-dot{width:10px;height:10px;border-radius:50%;background:var(--ink);flex:none;animation:pulsa .6s ease-in-out infinite alternate}
+.av-txt{flex:1;min-width:0;font-size:14px;line-height:1.25}
+.av-txt b{font:400 18px var(--poster);text-transform:uppercase;letter-spacing:.02em}
+.av-btn{appearance:none;border:0;background:var(--ink);color:var(--spot);font:700 14px var(--body);padding:9px 12px;border-radius:999px;cursor:pointer;flex:none}
 .tv-aviso{position:fixed;left:50%;top:3vh;z-index:26;transform:translateX(-50%);background:var(--spot);color:var(--ink);font:400 2.6vw var(--poster);text-transform:uppercase;letter-spacing:.02em;padding:1.6vh 3vw;border-radius:999px;box-shadow:0 1vh 4vh rgba(0,0,0,.5)}
 .tv-aviso.on{animation:carimbo .45s cubic-bezier(.2,1.6,.4,1) both}
 .instalar{display:block;width:100%;padding:14px;font-size:15px;border-color:var(--spot);color:var(--fg)}
@@ -456,6 +461,11 @@ details.ajuda ol{margin:0;padding-left:20px;display:flex;flex-direction:column;g
   <button data-aba="rank">Ranking</button>
   <button data-aba="ajuda">Como usar</button>
 </nav>
+  <div class="ao-vivo" id="ao-vivo" hidden role="status">
+    <span class="av-dot" aria-hidden="true"></span>
+    <span class="av-txt"><b id="av-nome"></b> <span id="av-sub">está cantando agora</span></span>
+    <button type="button" class="av-btn" id="av-palpite" hidden>Dar palpite</button>
+  </div>
   <div id="player-box" hidden><div id="player"></div></div>
 
   <!-- BOAS-VINDAS -->
@@ -1445,6 +1455,10 @@ let frames, t0, primeiraVoz, ultimaVoz, piso, terminando;
 
 $('cantar').onclick = () => {
   $('erro').hidden = true;
+  if(sala.code && sala.aoVivo && sala.aoVivo.de!==meuId){
+    mostrarErro((sala.aoVivo.nome || 'Alguém') + ' está cantando agora. Espere terminar pra começar a sua; enquanto isso, dá pra dar seu palpite.');
+    return;
+  }
   if(!duelo && tipo==='duelo'){
     const a=$('nome1').value.trim(), b=$('nome2').value.trim();
     if(!a || !b){ mostrarErro('Escreva o nome dos dois cantores do duelo.'); return; }
@@ -1884,6 +1898,7 @@ function salaOuvir(code, aoReceber, aoAbrir){
 }
 function salaFechar(){
   if(sala.es) sala.es.close();
+  sala.aoVivo = null; try{ atualizarAoVivo(); }catch(e){}
   try{ sala.peer && sala.peer.destroy(); }catch(e){}
   sala.es=null; sala.peer=null; sala.conn=null; sala.conns=[]; sala.code=null; sala.tvViva=false; sala.rank=null;
 }
@@ -1989,14 +2004,15 @@ function celularConectar(code){
   salaOuvir(code, (m) => {
     if(m.t==='tv'){
       if(m.pessoas) sala.pessoas = m.pessoas;
+      if('aoVivo' in m){ sala.aoVivo = m.aoVivo; atualizarAoVivo(); }
       const meViu = !m.pessoas || m.pessoas.some(p => p.de===meuId);
       if(meViu){ if(!sala.tvViva){ sala.tvViva = true; mostrarConexao(); } }
       else apresentar();             // a TV não me conhece ainda (ex.: foi recarregada): me apresento de novo
       if(tela==='extras') atualizaPalpiteUI();
     }
     if(m.t==='ended' && tela==='live' && !terminando && modo==='sala') encerrar();
-    if(m.t==='play' && m.palpite && m.rodada) abrirPedidoPalpite(m);
-    if(m.t==='result'){ fecharPedidoPalpite(m.rodada); }
+    if(m.t==='play'){ sala.aoVivo = {de:m.de, nome:m.nome||'', rodada:m.rodada||'', palpite:!!(m.palpite && m.rodada)}; atualizarAoVivo(); }
+    if(m.t==='result'){ fecharPedidoPalpite(m.rodada); if(sala.aoVivo && sala.aoVivo.de===m.de){ sala.aoVivo = null; atualizarAoVivo(); } }
     if(m.t==='palpites-res') aplicarPalpitesDaSala(m);
     if(m.t==='rank'){ sala.rank = desempacotarRank(m.l); if(tela==='rank') mostrarRank(); }
   }, () => salaEnviar({t:'oi', nome: meuNome()}));
@@ -2016,24 +2032,51 @@ $('cx-sair').onclick = () => { if(sala.code) salaEnviar({t:'tchau'}); salaFechar
 /* ---------- palpites da sala (lado do celular) ---------- */
 function meuNome(){ try{ return localStorage.getItem('cantai-eu') || ''; }catch(e){ return ''; } }
 let pedidoRodada = '';
+const meusPalpites = {}, dispensados = {};
 function abrirPedidoPalpite(m){
+  if(!m || !m.rodada || m.de===meuId) return;
+  const mesmo = pedidoRodada===m.rodada && !$('palp-pedido').hidden;
   pedidoRodada = m.rodada;
   $('pp-cantor').textContent = m.nome || 'quem está cantando';
-  $('pp-nome').value = meuNome(); $('pp-valor').value = 70;
-  $('pp-erro').hidden = true; $('pp-ok').hidden = true; $('pp-enviar').hidden = false; $('pp-enviar').textContent = 'Enviar palpite';
-  $('palp-pedido').hidden = false;
-  try{ if(somLigado){ tom(784,0,.12); tom(988,.1,.18); } }catch(e){}
+  if(!mesmo){
+    $('pp-nome').value = meuNome();
+    const meu = meusPalpites[m.rodada];
+    $('pp-valor').value = meu!=null ? meu : 70;
+    $('pp-erro').hidden = true; $('pp-ok').hidden = meu==null; $('pp-enviar').hidden = false;
+    $('pp-enviar').textContent = meu!=null ? 'Mudar palpite' : 'Enviar palpite';
+    if(meu!=null) $('pp-ok').textContent = 'Seu palpite: ' + meu + '. Dá pra mudar até a música acabar.';
+    $('palp-pedido').hidden = false;
+    try{ if(somLigado && meu==null){ tom(784,0,.12); tom(988,.1,.18); } }catch(e){}
+  }
 }
 function fecharPedidoPalpite(rodada){ if(!rodada || rodada===pedidoRodada) $('palp-pedido').hidden = true; }
+// a TV conta a todos quem está cantando agora: quem chegou depois também pode dar palpite
+function atualizarAoVivo(){
+  const av = sala.code ? sala.aoVivo : null, el = $('ao-vivo');
+  const souEu = av && av.de===meuId;
+  el.hidden = !av || souEu || sala.souTV;
+  if(!av){ if(!$('palp-pedido').hidden && pedidoRodada) fecharPedidoPalpite(pedidoRodada); return; }
+  if(souEu) return;
+  $('av-nome').textContent = av.nome || 'Alguém';
+  const pode = av.palpite && av.rodada;
+  const meu = pode ? meusPalpites[av.rodada] : null;
+  $('av-sub').textContent = pode ? (meu!=null ? 'está cantando · seu palpite: ' + meu : 'está cantando · quanto vai tirar?') : 'está cantando agora · espere a sua vez';
+  $('av-palpite').hidden = !pode;
+  $('av-palpite').textContent = meu!=null ? 'Mudar' : 'Dar palpite';
+  // abre o pedido sozinho pra quem ainda não palpitou nem dispensou
+  if(pode && meu==null && !dispensados[av.rodada] && $('palp-pedido').hidden && tela!=='live') abrirPedidoPalpite(av);
+}
+$('av-palpite').onclick = () => { if(sala.aoVivo) { $('palp-pedido').hidden = true; abrirPedidoPalpite(sala.aoVivo); } };
 $('pp-menos').onclick = () => { $('pp-valor').value = Math.max(0, (parseInt($('pp-valor').value,10)||0) - 5); };
 $('pp-mais').onclick = () => { $('pp-valor').value = Math.min(100, (parseInt($('pp-valor').value,10)||0) + 5); };
-$('pp-fechar').onclick = () => { $('palp-pedido').hidden = true; };
+$('pp-fechar').onclick = () => { $('palp-pedido').hidden = true; if(pedidoRodada) dispensados[pedidoRodada] = true; };
 $('pp-enviar').onclick = () => {
   const nome = $('pp-nome').value.trim(), v = parseInt($('pp-valor').value,10);
   if(!nome){ $('pp-erro').textContent='Escreva seu nome pra ganhar os pontos.'; $('pp-erro').hidden=false; return; }
   if(isNaN(v) || v<0 || v>100){ $('pp-erro').textContent='O palpite vai de 0 a 100.'; $('pp-erro').hidden=false; return; }
   try{ localStorage.setItem('cantai-eu', nome); }catch(e){}
   salaEnviar({t:'palpite', rodada:pedidoRodada, nome, v});
+  meusPalpites[pedidoRodada] = v; atualizarAoVivo();
   $('pp-erro').hidden = true; $('pp-ok').hidden = false; $('pp-ok').textContent = 'Palpite enviado: ' + v + '. Dá pra mudar até a música acabar.';
   $('pp-enviar').textContent = 'Mudar palpite';
 };
@@ -2073,8 +2116,9 @@ function tituloAtual(){
 /* ---------- lado da TV ---------- */
 const ehTV = location.pathname.replace(/\/+$/,'') === '/tv' || new URLSearchParams(location.search).has('tv');
 let tvPlayer = null, tvYtPronto = false, tvLista = null, tvNaSala = new Map(), tvRevelaId = 0;
-let tvRodada = '', tvPalpites = new Map();
-function tvAnunciar(){ salaEnviar({t:'tv', pessoas:[...tvNaSala.entries()].map(e=>({de:e[0], nome:e[1]}))}); }
+let tvRodada = '', tvPalpites = new Map(), tvAoVivo = null;
+function tvPessoas(){ return [...tvNaSala.entries()].map(e=>({de:e[0], nome:e[1]})); }
+function tvAnunciar(){ if(tvAoVivo && Date.now()-tvAoVivo.desde > 12*60e3) tvAoVivo = null; salaEnviar({t:'tv', pessoas:tvPessoas(), aoVivo: tvAoVivo ? {de:tvAoVivo.de, nome:tvAoVivo.nome, rodada:tvAoVivo.rodada, palpite:tvAoVivo.palpite} : null}); }
 function tvMandarRank(){ salaEnviar({t:'rank', l: empacotarRank(tvLerRank())}); }
 function tvMostrarPalpites(){
   const n = tvPalpites.size;
@@ -2214,6 +2258,7 @@ function tvEstado(e){
 }
 function tvResultado(m){
   const id = ++tvRevelaId;
+  if(!tvAoVivo || tvAoVivo.de===m.de){ tvAoVivo = null; setTimeout(tvAnunciar, 200); }   // palco livre pro próximo
   try{ tvPlayer && tvPlayer.pauseVideo(); }catch(e){}
   $('tv-go').hidden = true;
   tvTela('res');
@@ -2296,10 +2341,10 @@ function iniciarTV(){
   $('tv-cod').textContent = code; $('tv-cod2').textContent = code;
   tvQR(code); tvRank(); tvSala();
   salaOuvir(code, (m) => {
-    if(m.t==='tchau'){ if(tvNaSala.delete(m.de)){ tvSala(); tvAnunciar(); } }
+    if(m.t==='tchau'){ const saiu = tvNaSala.delete(m.de); if(tvAoVivo && tvAoVivo.de===m.de){ tvAoVivo = null; tvTela('lobby'); } if(saiu || !tvAoVivo){ tvSala(); tvAnunciar(); } }
     if(m.t==='oi'){ const novo = !tvNaSala.has(m.de); tvNaSala.set(m.de, m.nome || tvNaSala.get(m.de) || ''); tvSala(); tvAnunciar(); setTimeout(tvMandarRank, 400); if(novo) tvAvisoEntrada(m.nome); }
     if(m.t==='zerar'){ tvNovaNoite(true); }
-    if(m.t==='play'){ if(m.nome) tvNaSala.set(m.de, m.nome); tvSala(); tvRevelaId++; tvRodada = m.palpite ? m.rodada : ''; tvPalpites = new Map(); tvMostrarPalpites(); tvTocar(m); tvAnunciar(); }
+    if(m.t==='play'){ if(m.nome) tvNaSala.set(m.de, m.nome); tvSala(); tvRevelaId++; tvRodada = m.palpite ? m.rodada : ''; tvPalpites = new Map(); tvAoVivo = {de:m.de, nome:m.nome||'', rodada:m.rodada||'', palpite:!!(m.palpite && m.rodada), desde:Date.now()}; tvMostrarPalpites(); tvTocar(m); tvAnunciar(); }
     if(m.t==='palpite' && m.rodada && m.rodada===tvRodada){ tvPalpites.set(m.de, {nome:m.nome, v:m.v}); if(m.nome) tvNaSala.set(m.de, m.nome); tvMostrarPalpites(); }
     if(m.t==='stop'){ try{ tvPlayer && tvPlayer.pauseVideo(); }catch(e){} }
     if(m.t==='result'){ tvResultado(m); }
@@ -2308,9 +2353,9 @@ function iniciarTV(){
   setInterval(() => {
     // quem estava pelo Wi-Fi direto e parou de dar sinal há 40 s saiu da sala
     let mudou = false;
-    sala.conns.forEach(c => { if(c.de && Date.now() - (vistoEm[c.de]||0) > 40000){ try{ c.close(); }catch(e){} if(tvNaSala.delete(c.de)) mudou = true; } });
+    sala.conns.forEach(c => { if(c.de && Date.now() - (vistoEm[c.de]||0) > 40000){ try{ c.close(); }catch(e){} if(tvNaSala.delete(c.de)) mudou = true; if(tvAoVivo && tvAoVivo.de===c.de){ tvAoVivo = null; tvTela('lobby'); mudou = true; } } });
     if(mudou){ tvSala(); tvAnunciar(); }
-    if(sala.conns.length) salaEnviar({t:'tv', pessoas:[...tvNaSala.entries()].map(e=>({de:e[0], nome:e[1]}))}, true);
+    if(sala.conns.length) salaEnviar({t:'tv', pessoas:tvPessoas(), aoVivo: tvAoVivo ? {de:tvAoVivo.de, nome:tvAoVivo.nome, rodada:tvAoVivo.rodada, palpite:tvAoVivo.palpite} : null}, true);
   }, 10000);
   $('tvrk-total').onclick = () => { tvRankModo='total'; tvRank(); };
   $('tvrk-melhor').onclick = () => { tvRankModo='melhor'; tvRank(); };
