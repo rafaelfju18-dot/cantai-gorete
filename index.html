@@ -81,6 +81,8 @@ input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(-
 .rank li .who small.qtd{margin-left:6px}
 .err{color:var(--warn);font-size:14px;margin:0}
 [hidden]{display:none!important}
+.tv-aviso{position:fixed;left:50%;top:3vh;z-index:26;transform:translateX(-50%);background:var(--spot);color:var(--ink);font:400 2.6vw var(--poster);text-transform:uppercase;letter-spacing:.02em;padding:1.6vh 3vw;border-radius:999px;box-shadow:0 1vh 4vh rgba(0,0,0,.5)}
+.tv-aviso.on{animation:carimbo .45s cubic-bezier(.2,1.6,.4,1) both}
 .instalar{display:block;width:100%;padding:14px;font-size:15px;border-color:var(--spot);color:var(--fg)}
 @media (min-width:900px){#s-boas>.instalar{grid-column:1;grid-row:3;justify-self:start;width:auto}#s-boas>.boas-rodape{grid-row:4}}
 .palp-pedido{position:fixed;top:0;right:0;bottom:0;left:0;z-index:40;display:grid;place-items:center;padding:16px;background:rgba(19,8,9,.82);backdrop-filter:blur(4px)}
@@ -880,6 +882,7 @@ details.ajuda ol{margin:0;padding-left:20px;display:flex;flex-direction:column;g
       </div>
     </div>
   </div>
+  <div class="tv-aviso" id="tv-aviso" hidden aria-live="polite"></div>
   <div id="tv-go" hidden><div style="text-align:center"><div class="go-t" id="tv-go-nome"></div><div class="go-n" id="tv-go-n">3</div></div></div>
   <div id="tv-ativar">
     <div class="tv-ativar-txt">
@@ -1840,19 +1843,29 @@ let salaAvancar = false;
 const topico = c => 'cantaigorete-sala-' + c;
 const jaVistas = new Set();
 function marcarVista(id){ jaVistas.add(id); if(jaVistas.size > 600) jaVistas.delete(jaVistas.values().next().value); }
+const vistoEm = {};
 function entregar(m, origem){
   if(!m || m.de===meuId) return;
+  vistoEm[m.de] = Date.now();
   if(m.id){ if(jaVistas.has(m.id)) return; marcarVista(m.id); }
   if(sala.souTV) p2pRepassar(m, origem);          // a TV repassa pros outros celulares
   sala.aoReceber && sala.aoReceber(m);
 }
-function salaEnviar(msg){
+function salaEnviar(msg, soDireto){
   if(!sala.code) return;
   msg.de = meuId; msg.id = meuId + '-' + Math.random().toString(36).slice(2,9); marcarVista(msg.id);
   const txt = JSON.stringify(msg);
-  if(sala.souTV) sala.conns.forEach(c => { try{ if(c.open) c.send(txt); }catch(e){} });
-  else if(sala.conn && sala.conn.open){ try{ sala.conn.send(txt); }catch(e){} }
-  fetch(NTFY + topico(sala.code), {method:'POST', body: txt}).catch(()=>{});
+  let todosDireto;
+  if(sala.souTV){
+    sala.conns.forEach(c => { try{ if(c.open) c.send(txt); }catch(e){} });
+    // todo mundo que está na sala tem conexão direta aberta?
+    todosDireto = tvNaSala.size > 0 && [...tvNaSala.keys()].every(de => sala.conns.some(c => c.open && c.de===de));
+  } else {
+    todosDireto = !!(sala.conn && sala.conn.open);
+    if(todosDireto){ try{ sala.conn.send(txt); }catch(e){} }
+  }
+  // a reserva pela internet tem limite diário: só é usada quando precisa
+  if(!todosDireto && !soDireto) fetch(NTFY + topico(sala.code), {method:'POST', body: txt}).catch(()=>{});
 }
 function salaOuvir(code, aoReceber, aoAbrir){
   if(sala.es) sala.es.close();
@@ -1899,8 +1912,11 @@ function p2pTV(code){
     sala.peer = p; sala.conns = [];
     p.on('connection', c => {
       c.on('open', () => { sala.conns.push(c); setTimeout(() => { tvAnunciar(); tvMandarRank(); }, 300); });
-      c.on('data', d => entregar(lerP2P(d), c));
-      c.on('close', () => { sala.conns = sala.conns.filter(x => x!==c); });
+      c.on('data', d => { const m = lerP2P(d); if(m && m.de) c.de = m.de; entregar(m, c); });
+      c.on('close', () => {
+        sala.conns = sala.conns.filter(x => x!==c);
+        if(c.de && !sala.conns.some(x => x.de===c.de)){ tvNaSala.delete(c.de); tvSala(); tvAnunciar(); }
+      });
       c.on('error', () => {});
     });
     p.on('disconnected', () => { try{ if(!p.destroyed) p.reconnect(); }catch(e){} });
@@ -1926,11 +1942,11 @@ function p2pCelular(code, aoAbrir){
       const deNovo = () => { if(minha===tentativa) setTimeout(conectar, 3000); };
       c.on('open', () => {
         sala.conn = c;
-        if(!sala.tvViva){ sala.tvViva = true; mostrarConexao(); }
-        aoAbrir && aoAbrir();
+        aoAbrir && aoAbrir();        // se apresenta; a TV responde com a lista de quem está na sala
+        mostrarConexao();
       });
       c.on('data', d => entregar(lerP2P(d), c));
-      c.on('close', () => { if(sala.conn===c) sala.conn = null; deNovo(); });
+      c.on('close', () => { if(sala.conn===c){ sala.conn = null; sala.tvViva = false; mostrarConexao(); } deNovo(); });
       c.on('error', deNovo);
       setTimeout(() => { if(!c.open && minha===tentativa){ try{ c.close(); }catch(e){} deNovo(); } }, 9000);
     };
@@ -1947,7 +1963,7 @@ function mostrarConexao(){
   const on = !!sala.code;
   $('conexao').classList.toggle('ok', on && sala.tvViva);
   $('cx-titulo').textContent = on ? 'Palco ' + sala.code : 'Conectar à TV ou notebook';
-  $('cx-status').textContent = on ? (sala.tvViva ? 'conectado' : 'procurando a tela…') : '';
+  $('cx-status').textContent = on ? (sala.tvViva ? (sala.conn && sala.conn.open ? 'conectado pelo Wi-Fi' : 'conectado pela internet') : 'procurando a tela…') : '';
   clearTimeout(sala.avisoTimer);
   if(on && !sala.tvViva) sala.avisoTimer = setTimeout(() => { if(sala.code && !sala.tvViva) $('cx-status').textContent = 'não achou ainda: confira se o código é o da TV'; }, 15000);
   $('cx-status').className = 'hint ' + (sala.tvViva ? 'st-ok' : 'st-esp');
@@ -1955,11 +1971,29 @@ function mostrarConexao(){
   $('m-sala').hidden = !on;
   $('seg-modo').classList.toggle('tres', on);
 }
+let ultimaApresentacao = 0;
+window.addEventListener('pagehide', () => {
+  if(!sala.code || sala.souTV) return;
+  const msg = {t:'tchau', de:meuId, id: meuId + '-tchau-' + Date.now()};
+  try{ if(sala.conn && sala.conn.open) sala.conn.send(JSON.stringify(msg)); else navigator.sendBeacon(NTFY + topico(sala.code), JSON.stringify(msg)); }catch(e){}
+});
+function apresentar(){
+  const falta = 2500 - (Date.now() - ultimaApresentacao);
+  if(falta > 0){ clearTimeout(apresentar.t); apresentar.t = setTimeout(apresentar, falta + Math.random()*800); return; }   // tenta de novo daqui a pouco
+  ultimaApresentacao = Date.now();
+  salaEnviar({t:'oi', nome: meuNome()});
+}
 function celularConectar(code){
   code = (code||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
   if(code.length!==6) return false;
   salaOuvir(code, (m) => {
-    if(m.t==='tv'){ if(m.pessoas) sala.pessoas = m.pessoas; if(!sala.tvViva){ sala.tvViva = true; mostrarConexao(); } if(tela==='extras') atualizaPalpiteUI(); }
+    if(m.t==='tv'){
+      if(m.pessoas) sala.pessoas = m.pessoas;
+      const meViu = !m.pessoas || m.pessoas.some(p => p.de===meuId);
+      if(meViu){ if(!sala.tvViva){ sala.tvViva = true; mostrarConexao(); } }
+      else apresentar();             // a TV não me conhece ainda (ex.: foi recarregada): me apresento de novo
+      if(tela==='extras') atualizaPalpiteUI();
+    }
     if(m.t==='ended' && tela==='live' && !terminando && modo==='sala') encerrar();
     if(m.t==='play' && m.palpite && m.rodada) abrirPedidoPalpite(m);
     if(m.t==='result'){ fecharPedidoPalpite(m.rodada); }
@@ -1968,12 +2002,16 @@ function celularConectar(code){
   }, () => salaEnviar({t:'oi', nome: meuNome()}));
   try{ localStorage.setItem('cantai-sala', JSON.stringify({code, quando:Date.now()})); }catch(e){}
   mostrarConexao(); setModo('sala');
-  setTimeout(() => { if(sala.code===code && !sala.tvViva){ salaEnviar({t:'oi'}); } }, 4000);
+  clearInterval(sala.vida);
+  sala.vida = setInterval(() => { if(sala.code===code && sala.conn && sala.conn.open) salaEnviar({t:'aqui'}, true); }, 15000);
+  // até a TV confirmar, se apresenta de novo a cada 5 s (por até 2 minutos)
+  clearInterval(sala.retry); let n = 0;
+  sala.retry = setInterval(() => { if(sala.code!==code || sala.tvViva || ++n > 24){ clearInterval(sala.retry); return; } salaEnviar({t:'oi', nome: meuNome()}); }, 5000);
   return true;
 }
 $('cx-entrar').onclick = () => { if(!celularConectar($('cx-codigo').value)){ $('cx-status').textContent='o código tem 6 letras e números'; } };
 $('cx-codigo').addEventListener('keydown', e => { if(e.key==='Enter') $('cx-entrar').click(); });
-$('cx-sair').onclick = () => { salaFechar(); try{ localStorage.removeItem('cantai-sala'); }catch(e){} if(modo==='sala') setModo('aqui'); mostrarConexao(); };
+$('cx-sair').onclick = () => { if(sala.code) salaEnviar({t:'tchau'}); salaFechar(); try{ localStorage.removeItem('cantai-sala'); }catch(e){} if(modo==='sala') setModo('aqui'); mostrarConexao(); };
 
 /* ---------- palpites da sala (lado do celular) ---------- */
 function meuNome(){ try{ return localStorage.getItem('cantai-eu') || ''; }catch(e){ return ''; } }
@@ -2098,6 +2136,12 @@ function descreverContagem(musicas, palpites){
   if(musicas) t.push(musicas + (musicas>1?' músicas':' música'));
   if(palpites) t.push(palpites + (palpites>1?' palpites':' palpite'));
   return t.join(' · ');
+}
+function tvAvisoEntrada(nome){
+  const el = $('tv-aviso'); el.textContent = (nome ? nome : 'Um celular') + ' entrou na sala!';
+  el.hidden = false; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+  try{ if(somLigado){ tom(784,0,.12,'triangle',.12); tom(1175,.12,.25,'triangle',.12); } }catch(e){}
+  clearTimeout(tvAvisoEntrada.t); tvAvisoEntrada.t = setTimeout(() => { el.hidden = true; }, 3500);
 }
 function tvSala(){
   const box=$('tv-sala'); box.textContent='';
@@ -2252,13 +2296,22 @@ function iniciarTV(){
   $('tv-cod').textContent = code; $('tv-cod2').textContent = code;
   tvQR(code); tvRank(); tvSala();
   salaOuvir(code, (m) => {
-    if(m.t==='oi'){ tvNaSala.set(m.de, m.nome || tvNaSala.get(m.de) || ''); tvSala(); tvAnunciar(); setTimeout(tvMandarRank, 400); }
+    if(m.t==='tchau'){ if(tvNaSala.delete(m.de)){ tvSala(); tvAnunciar(); } }
+    if(m.t==='oi'){ const novo = !tvNaSala.has(m.de); tvNaSala.set(m.de, m.nome || tvNaSala.get(m.de) || ''); tvSala(); tvAnunciar(); setTimeout(tvMandarRank, 400); if(novo) tvAvisoEntrada(m.nome); }
     if(m.t==='zerar'){ tvNovaNoite(true); }
     if(m.t==='play'){ if(m.nome) tvNaSala.set(m.de, m.nome); tvSala(); tvRevelaId++; tvRodada = m.palpite ? m.rodada : ''; tvPalpites = new Map(); tvMostrarPalpites(); tvTocar(m); tvAnunciar(); }
     if(m.t==='palpite' && m.rodada && m.rodada===tvRodada){ tvPalpites.set(m.de, {nome:m.nome, v:m.v}); if(m.nome) tvNaSala.set(m.de, m.nome); tvMostrarPalpites(); }
     if(m.t==='stop'){ try{ tvPlayer && tvPlayer.pauseVideo(); }catch(e){} }
     if(m.t==='result'){ tvResultado(m); }
   }, () => { tvAnunciar(); setTimeout(tvMandarRank, 300); });
+  // a cada 15 s a TV confirma pelo Wi-Fi quem está na sala (sem gastar a reserva)
+  setInterval(() => {
+    // quem estava pelo Wi-Fi direto e parou de dar sinal há 40 s saiu da sala
+    let mudou = false;
+    sala.conns.forEach(c => { if(c.de && Date.now() - (vistoEm[c.de]||0) > 40000){ try{ c.close(); }catch(e){} if(tvNaSala.delete(c.de)) mudou = true; } });
+    if(mudou){ tvSala(); tvAnunciar(); }
+    if(sala.conns.length) salaEnviar({t:'tv', pessoas:[...tvNaSala.entries()].map(e=>({de:e[0], nome:e[1]}))}, true);
+  }, 10000);
   $('tvrk-total').onclick = () => { tvRankModo='total'; tvRank(); };
   $('tvrk-melhor').onclick = () => { tvRankModo='melhor'; tvRank(); };
   // alterna sozinho entre as duas visões, pra quem está só olhando a TV
