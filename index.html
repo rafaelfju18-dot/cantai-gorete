@@ -86,6 +86,11 @@ input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(-
 .av-txt{flex:1;min-width:0;font-size:14px;line-height:1.25}
 .av-txt b{font:400 18px var(--poster);text-transform:uppercase;letter-spacing:.02em}
 .av-btn{appearance:none;border:0;background:var(--ink);color:var(--spot);font:700 14px var(--body);padding:9px 12px;border-radius:999px;cursor:pointer;flex:none}
+.tv-video-erro{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2vh;padding:6vw;text-align:center;background:rgba(14,8,10,.94);z-index:3}
+.tv-video-erro[hidden]{display:none}
+.tv-video-erro b{font:400 4.4vw var(--poster);text-transform:uppercase;color:var(--spot)}
+.tv-video-erro span{font-size:2vw;max-width:60vw}
+#tv-player-box{position:relative}
 .tv-aviso{position:fixed;left:50%;top:3vh;z-index:26;transform:translateX(-50%);background:var(--spot);color:var(--ink);font:400 2.6vw var(--poster);text-transform:uppercase;letter-spacing:.02em;padding:1.6vh 3vw;border-radius:999px;box-shadow:0 1vh 4vh rgba(0,0,0,.5)}
 .tv-aviso.on{animation:avisoTopo .45s cubic-bezier(.2,1.5,.4,1) both}
 @keyframes avisoTopo{from{transform:translate(-50%,-30px) scale(.9);opacity:0}to{transform:translate(-50%,0) scale(1);opacity:1}}
@@ -879,7 +884,7 @@ details.ajuda ol{margin:0;padding-left:20px;display:flex;flex-direction:column;g
     </div>
   </div>
   <div id="tv-palco" hidden>
-    <div id="tv-player-box"><div id="tv-player"></div></div>
+    <div id="tv-player-box"><div id="tv-player"></div><div class="tv-video-erro" id="tv-video-erro" hidden><b>Esse vídeo não abriu</b><span id="tv-ve-msg"></span><span class="hint">No celular: toque em Encerrar e cole outro link.</span></div></div>
     <div id="tv-sem-video" hidden><p class="capa-pre" style="font-size:1.4vw">No palco agora</p><div class="tv-sv-nome" id="tv-sv-nome"></div><div class="tv-sv-onda" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><p class="hint" style="font-size:1.4vw;margin:0">A música está tocando no celular</p></div>
     <div class="tv-faixa"><span><b id="tv-cantor"></b> está cantando</span><span class="hint" id="tv-palpites" style="font-size:1.4vw" hidden></span><div class="desafio" id="tv-desafio" hidden><small>Desafio</small><span></span></div><span class="hint" style="font-size:1.4vw">Sala <span id="tv-cod2"></span></span></div>
   </div>
@@ -1161,11 +1166,30 @@ function videoId(u){
 function playlistId(u){ const m = (u||'').match(/[?&]list=([\w-]{10,})/); return m ? m[1] : null; }
 function linkOk(u){ return !!(videoId(u) || playlistId(u)); }
 let emPlaylist = false, pausarAoTrocar = false;
+function erroYouTube(c){
+  if(c===101 || c===150) return 'Esse vídeo não deixa tocar fora do YouTube (o dono bloqueou). Escolha outra versão: as de “karaokê” quase sempre funcionam.';
+  if(c===100) return 'Esse vídeo foi removido ou é privado. Escolha outro link.';
+  if(c===2) return 'O link parece incompleto. Copie de novo pelo botão Compartilhar do YouTube.';
+  if(c===153) return 'O YouTube recusou tocar aqui. Recarregue a página e tente de novo.';
+  return 'O YouTube não conseguiu tocar esse vídeo aqui. Tente outro link.';
+}
+function avisoCel(rotulo, tit, sub, ms){
+  const el = $('palp-aviso'); el.querySelector('small').textContent = rotulo;
+  $('pa-tit').textContent = tit; $('pa-sub').textContent = sub || ''; el.classList.remove('ganhei');
+  el.hidden = false; el.style.animation='none'; void el.offsetWidth; el.style.animation='';
+  clearTimeout(avisoCel.t); avisoCel.t = setTimeout(() => { el.hidden = true; }, ms || 7000);
+}
+function videoFalhou(e){
+  const msg = erroYouTube(e && e.data);
+  $('musica-erro').textContent = msg; $('musica-erro').hidden = false;
+  avisoCel('Vídeo não abriu', 'Esse vídeo não toca aqui', msg, 12000);
+}
 window.onYouTubeIframeAPIReady = () => { ytReady = true; if(ytQueued) carregar(ytQueued); };
 (function(){ const s=document.createElement('script'); s.src='https://www.youtube.com/iframe_api'; document.head.appendChild(s); })();
 function carregar(link){
   const v = videoId(link), list = playlistId(link);
   if(!v && !list) return;
+  $('musica-erro').hidden = true;
   if(!ytReady){ ytQueued = link; return; }
   emPlaylist = !!list;
   $('pl-ctrl').hidden = !emPlaylist;
@@ -1173,7 +1197,7 @@ function carregar(link){
   if(!ytPlayer){
     const vars = {playsinline:1, rel:0};
     if(list){ vars.listType='playlist'; vars.list=list; }
-    ytPlayer = new YT.Player('player',{videoId: list ? undefined : v, playerVars:vars, events:{onStateChange:estadoPlayer}});
+    ytPlayer = new YT.Player('player',{videoId: list ? undefined : v, playerVars:vars, events:{onStateChange:estadoPlayer, onError:videoFalhou}});
     return;
   }
   if(list) ytPlayer.cuePlaylist({listType:'playlist', list, index:0});
@@ -2026,6 +2050,7 @@ function celularConectar(code){
     if(m.t==='play'){ sala.aoVivo = {de:m.de, nome:m.nome||'', rodada:m.rodada||'', palpite:!!(m.palpite && m.rodada)}; atualizarAoVivo(); }
     if(m.t==='result'){ fecharPedidoPalpite(m.rodada); if(sala.aoVivo && sala.aoVivo.de===m.de){ sala.aoVivo = null; atualizarAoVivo(); } }
     if(m.t==='palpites-res') aplicarPalpitesDaSala(m);
+    if(m.t==='video-erro' && (!m.para || m.para===meuId)) avisoCel('Vídeo não abriu na TV', 'Esse vídeo não toca na TV', m.msg, 14000);
     if(m.t==='rank'){ sala.rank = desempacotarRank(m.l); if(tela==='rank') mostrarRank(); }
   }, () => salaEnviar({t:'oi', nome: meuNome()}));
   try{ localStorage.setItem('cantai-sala', JSON.stringify({code, quando:Date.now()})); }catch(e){}
@@ -2113,7 +2138,7 @@ function aplicarPalpitesDaSala(m){
   // aviso pra todo mundo (menos quem cantou, que vê a lista no resultado)
   if(m.rodada!==salaRodada){
     const g = m.ganhadores[0], eu = meusPalpites[m.rodada];
-    const el = $('palp-aviso');
+    const el = $('palp-aviso'); el.querySelector('small').textContent = 'Resultado dos palpites'; clearTimeout(avisoCel.t);
     if(!g){ $('pa-tit').textContent = 'Ninguém palpitou'; $('pa-sub').textContent = (m.cantor||'O cantor') + ' tirou ' + m.nota + '.'; }
     else {
       const venc = m.lista.find(p=>p.nome===g) || {v:'?'};
@@ -2251,6 +2276,7 @@ function tvTocar(m){
     return;
   }
   const v = videoId(m.link), list = playlistId(m.link);
+  $('tv-video-erro').hidden = true; tvCantorDe = m.de || '';
   $('tv-cantor').textContent = m.nome || 'Alguém';
   $('tv-desafio').hidden = !m.desafio; $('tv-desafio').querySelector('span').textContent = m.desafio || '';
   tvTela('palco'); tvIndice = -1;
@@ -2261,7 +2287,7 @@ function tvTocar(m){
     if(!tvPlayer){
       tvPlayer = new YT.Player('tv-player', {width:'100%', height:'100%', videoId: list ? undefined : v,
         playerVars: Object.assign({playsinline:1, rel:0}, list ? {listType:'playlist', list} : {}),
-        events:{onStateChange: tvEstado, onReady: () => { pronto = true; if(querTocar && token===tvRevelaId) tocar(); }}});
+        events:{onStateChange: tvEstado, onError: tvVideoFalhou, onReady: () => { pronto = true; if(querTocar && token===tvRevelaId) tocar(); }}});
       tvLista = list || null;
       return;
     }
@@ -2281,7 +2307,12 @@ function tvTocar(m){
     querTocar = true; if(pronto) tocar();
   }, 1000);
 }
-let tvIndice = -1;
+let tvIndice = -1, tvCantorDe = '';
+function tvVideoFalhou(e){
+  const msg = erroYouTube(e && e.data);
+  $('tv-ve-msg').textContent = msg; $('tv-video-erro').hidden = false;
+  salaEnviar({t:'video-erro', para:tvCantorDe, msg});
+}
 function tvEstado(e){
   if($('tv-palco').hidden) return;
   if(e.data===1 && tvLista && tvIndice<0){ try{ tvIndice = tvPlayer.getPlaylistIndex(); }catch(x){} }
