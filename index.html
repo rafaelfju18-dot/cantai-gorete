@@ -90,6 +90,11 @@ input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(-
 .av-txt{flex:1;min-width:0;font-size:14px;line-height:1.25}
 .av-txt b{font:400 18px var(--poster);text-transform:uppercase;letter-spacing:.02em}
 .av-btn{appearance:none;border:0;background:var(--ink);color:var(--spot);font:700 14px var(--body);padding:9px 12px;border-radius:999px;cursor:pointer;flex:none}
+.tv-tocar{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2.4vh;background:rgba(14,8,10,.88);z-index:4;text-align:center}
+.tv-tocar[hidden]{display:none}
+.tv-tocar button{appearance:none;border:0;border-radius:999px;background:var(--spot);color:var(--ink);font:400 4vw var(--poster);text-transform:uppercase;padding:2vh 4vw;cursor:pointer}
+.tv-tocar button:focus{outline:.5vw solid var(--gold);outline-offset:.4vw}
+.tv-tocar span{font-size:1.8vw;color:var(--muted)}
 .tv-video-erro{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2vh;padding:6vw;text-align:center;background:rgba(14,8,10,.94);z-index:3}
 .tv-video-erro[hidden]{display:none}
 .tv-video-erro b{font:400 4.4vw var(--poster);text-transform:uppercase;color:var(--spot)}
@@ -910,7 +915,7 @@ details.ajuda ol{margin:0;padding-left:20px;display:flex;flex-direction:column;g
     </div>
   </div>
   <div id="tv-palco" hidden>
-    <div id="tv-player-box"><div id="tv-player"></div><div class="tv-video-erro" id="tv-video-erro" hidden><b>Esse vídeo não abriu</b><span id="tv-ve-msg"></span><span class="hint">No celular: toque em Encerrar e cole outro link.</span></div></div>
+    <div id="tv-player-box"><div id="tv-player"></div><div class="tv-tocar" id="tv-tocar" hidden><button type="button" id="tv-tocar-btn">▶ Tocar o vídeo</button><span>A TV não começou o vídeo sozinha. Aperte OK no controle ou clique aqui.</span></div><div class="tv-video-erro" id="tv-video-erro" hidden><b>Esse vídeo não abriu</b><span id="tv-ve-msg"></span><span class="hint">No celular: toque em Encerrar e cole outro link.</span></div></div>
     <div id="tv-sem-video" hidden><p class="capa-pre" style="font-size:1.4vw">No palco agora</p><div class="tv-sv-nome" id="tv-sv-nome"></div><div class="tv-sv-onda" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><p class="hint" style="font-size:1.4vw;margin:0">A música está tocando no celular</p></div>
     <div class="tv-faixa"><span><b id="tv-cantor"></b> está cantando</span><span class="hint" id="tv-palpites" style="font-size:1.4vw" hidden></span><div class="desafio" id="tv-desafio" hidden><small>Desafio</small><span></span></div><span class="hint" style="font-size:1.4vw">Sala <span id="tv-cod2"></span></span></div>
   </div>
@@ -2114,6 +2119,7 @@ function celularConectar(code){
     if(m.t==='play'){ sala.aoVivo = {de:m.de, nome:m.nome||'', rodada:m.rodada||'', palpite:!!(m.palpite && m.rodada)}; atualizarAoVivo(); }
     if(m.t==='result'){ fecharPedidoPalpite(m.rodada); if(sala.aoVivo && sala.aoVivo.de===m.de){ sala.aoVivo = null; atualizarAoVivo(); } }
     if(m.t==='palpites-res') aplicarPalpitesDaSala(m);
+    if(m.t==='tv-parado' && (!m.para || m.para===meuId)) avisoCel('A TV precisa de um toque', 'Aperte “Tocar” na TV', 'A TV não começou o vídeo sozinha. Aperte OK no controle (ou clique no notebook) no botão Tocar.', 12000);
     if(m.t==='video-erro' && (!m.para || m.para===meuId)) avisoCel('Vídeo não abriu na TV', 'Esse vídeo não toca na TV', m.msg, 14000);
     if(m.t==='rank'){ sala.rank = desempacotarRank(m.l); if(tela==='rank') mostrarRank(); }
   }, () => salaEnviar({t:'oi', nome: meuNome()}));
@@ -2345,22 +2351,55 @@ function tvTocar(m){
   $('tv-desafio').hidden = !m.desafio; $('tv-desafio').querySelector('span').textContent = m.desafio || '';
   tvTela('palco'); tvIndice = -1;
   // prepara o vídeo (parado) enquanto a contagem roda
-  let pronto = false, querTocar = false;
-  const tocar = () => { try{ if(list && m.avancar && tvLista===list) tvPlayer.nextVideo(); else { tvPlayer.seekTo(0,true); tvPlayer.playVideo(); } }catch(e){} };
-  tvComPlayer(token, () => {
-    if(!tvPlayer){
-      tvPlayer = new YT.Player('tv-player', {width:'100%', height:'100%', videoId: list ? undefined : v,
-        playerVars: Object.assign({playsinline:1, rel:0}, list ? {listType:'playlist', list} : {}),
-        events:{onStateChange: tvEstado, onError: tvVideoFalhou, onReady: () => { pronto = true; if(querTocar && token===tvRevelaId) tocar(); }}});
-      tvLista = list || null;
-      return;
-    }
-    if(!(list && tvLista===list && m.avancar)){
-      if(list){ tvLista = list; tvPlayer.cuePlaylist({listType:'playlist', list, index:0}); }
-      else if(v){ tvLista = null; tvPlayer.cueVideoById(v); }
-    }
-    pronto = true; if(querTocar && token===tvRevelaId) tocar();
-  });
+  let pronto = false, querTocar = false, tentativas = 0;
+  $('tv-tocar').hidden = true;
+  const estado = () => { try{ return tvPlayer.getPlayerState(); }catch(e){ return -9; } };
+  const tocar = () => {
+    if(token!==tvRevelaId) return;
+    try{
+      if(list && m.avancar && tvLista===list) tvPlayer.nextVideo();
+      else if(tentativas===0){ tvPlayer.seekTo(0,true); tvPlayer.playVideo(); }
+      else if(list) tvPlayer.loadPlaylist({listType:'playlist', list, index:0});
+      else tvPlayer.loadVideoById(v);     // segunda tentativa: carrega e toca de uma vez
+    }catch(e){}
+    // vigia: se em 5 s o vídeo não estiver tocando, tenta de novo; depois disso, pede um toque na TV
+    clearTimeout(tvVigia); tvVigia = setTimeout(() => {
+      if(token!==tvRevelaId || $('tv-palco').hidden) return;
+      const st = estado();
+      if(st===1 || st===3 || !$('tv-video-erro').hidden) return;
+      if(tentativas < 1){ tentativas++; if(st===-9 || !tvPlayerPronto) recriar(); else tocar(); return; }
+      $('tv-tocar').hidden = false; try{ $('tv-tocar-btn').focus(); }catch(e){}
+      salaEnviar({t:'tv-parado', para:tvCantorDe});
+    }, 5000);
+  };
+  tvTocarAgora = () => { $('tv-tocar').hidden = true; tentativas = 1; try{ tvPlayer.unMute(); tvPlayer.setVolume(100); }catch(e){} tocar(); };
+  const criar = () => {
+    tvPlayerPronto = false;
+    tvPlayer = new YT.Player('tv-player', {width:'100%', height:'100%', videoId: list ? undefined : v,
+      playerVars: Object.assign({playsinline:1, rel:0}, list ? {listType:'playlist', list} : {}),
+      events:{onStateChange: tvEstado, onError: tvVideoFalhou, onReady: () => { tvPlayerPronto = true; if(token!==tvRevelaId) return; pronto = true; if(querTocar) tocar(); }}});
+    tvLista = list || null;
+  };
+  const recriar = () => {
+    try{ tvPlayer && tvPlayer.destroy(); }catch(e){}
+    tvPlayer = null; pronto = false;
+    if(!$('tv-player')){ const d = document.createElement('div'); d.id = 'tv-player'; $('tv-player-box').insertBefore(d, $('tv-player-box').firstChild); }
+    criar();
+  };
+  const preparar = (espera) => {
+    if(token!==tvRevelaId) return;
+    if(!tvPlayer){ criar(); return; }
+    // o player ainda está nascendo (rodada anterior): espera ele ficar pronto antes de mexer
+    if(!tvPlayerPronto){ if(espera < 30) setTimeout(() => preparar(espera+1), 400); else recriar(); return; }
+    try{
+      if(!(list && tvLista===list && m.avancar)){
+        if(list){ tvLista = list; tvPlayer.cuePlaylist({listType:'playlist', list, index:0}); }
+        else if(v){ tvLista = null; tvPlayer.cueVideoById(v); }
+      }
+    }catch(e){ recriar(); return; }
+    pronto = true; if(querTocar) tocar();
+  };
+  tvComPlayer(token, () => preparar(0));
   $('tv-go-nome').textContent = m.nome || ''; $('tv-go').hidden = false;
   let n = 3; $('tv-go-n').textContent = n;
   const t = setInterval(() => {
@@ -2371,7 +2410,7 @@ function tvTocar(m){
     querTocar = true; if(pronto) tocar();
   }, 1000);
 }
-let tvIndice = -1, tvCantorDe = '', tvUltimaRid = '';
+let tvIndice = -1, tvCantorDe = '', tvUltimaRid = '', tvPlayerPronto = false, tvVigia = null, tvTocarAgora = () => {};
 function tvExcluir(rid, quem){
   const r = tvLerRank(), alvo = r.find(x => x.rid===rid && x.tipo!=='palpite');
   if(!alvo) return;
@@ -2409,7 +2448,7 @@ function tvEstado(e){
   if(tvLista && tvIndice>=0){ let i=-1; try{ i=tvPlayer.getPlaylistIndex(); }catch(x){} if(i>=0 && i!==tvIndice){ try{ tvPlayer.pauseVideo(); }catch(x){} salaEnviar({t:'ended'}); } }
 }
 function tvResultado(m){
-  const id = ++tvRevelaId;
+  const id = ++tvRevelaId; clearTimeout(tvVigia); $('tv-tocar').hidden = true;
   if(!tvAoVivo || tvAoVivo.de===m.de){ tvAoVivo = null; setTimeout(tvAnunciar, 200); }   // palco livre pro próximo
   try{ tvPlayer && tvPlayer.pauseVideo(); }catch(e){}
   $('tv-go').hidden = true; $('tvr-excluir').hidden = true;
@@ -2515,6 +2554,7 @@ function iniciarTV(){
     if(sala.conns.length) salaEnviar({t:'tv', pessoas:tvPessoas(), aoVivo: tvAoVivo ? {de:tvAoVivo.de, nome:tvAoVivo.nome, rodada:tvAoVivo.rodada, palpite:tvAoVivo.palpite} : null}, true);
   }, 10000);
   $('tvrk-total').onclick = () => { tvRankModo='total'; tvRank(); };
+  $('tv-tocar-btn').onclick = () => tvTocarAgora();
   $('tv-ger').onclick = () => { $('tv-gerenciar').hidden = false; tvGerenciar(); };
   $('tvg-fechar').onclick = () => { $('tv-gerenciar').hidden = true; };
   $('tvr-excluir').onclick = () => doisToques($('tvr-excluir'), 'Toque de novo pra excluir', () => tvExcluir(tvUltimaRid));
