@@ -834,7 +834,7 @@ details.ajuda ol{margin:0;padding-left:20px;display:flex;flex-direction:column;g
 <section id="tv" hidden>
   <div class="tv-topo">
     <div class="logo"><span class="m-cantai">Cantaí</span><span class="m-gorete">Gorete</span></div>
-    <div class="tv-codigo">Código da sala <b id="tv-cod">------</b><button type="button" class="tv-trocar" id="tv-nova-noite">Nova noite</button><button type="button" class="tv-trocar" id="tv-cheia">Tela cheia</button><button type="button" class="tv-trocar" id="tv-trocar">Usar como celular</button></div>
+    <div class="tv-codigo">Código da sala <b id="tv-cod">------</b><button type="button" class="tv-trocar" id="tv-musica">Música: ligada</button><button type="button" class="tv-trocar" id="tv-nova-noite">Nova noite</button><button type="button" class="tv-trocar" id="tv-cheia">Tela cheia</button><button type="button" class="tv-trocar" id="tv-trocar">Usar como celular</button></div>
   </div>
   <div class="tv-corpo">
     <div class="tv-card">
@@ -1818,32 +1818,119 @@ $('trof-voltar').onclick = () => telas('home');
 $('zerar').onclick = () => { if(emSalaComRank()){ salaEnviar({t:'zerar'}); sala.rank = []; } else { salvarRank([]); salvarPontos({}); } mostrarRank(); };
 
 /* ======================= CONEXÃO TV <-> CELULAR =======================
-   Mensagens curtas (play, stop, resultado) passam pelo ntfy.sh, um serviço
-   gratuito de mensagens em tempo real. A voz nunca sai do celular. */
+   Dois caminhos ao mesmo tempo, e o que chegar primeiro vale:
+   1) Direto pelo Wi-Fi (WebRTC/PeerJS): a TV é o centro e repassa as mensagens
+      entre os celulares. Sem limite de mensagens.
+   2) Reserva: ntfy.sh (serviço gratuito na internet, com limite diário por rede).
+   Cada mensagem tem um id, então chegar pelos dois caminhos não repete nada.
+   A voz nunca sai do celular: só viajam nomes, músicas e notas. */
 const NTFY = 'https://ntfy.sh/';
+const P2P_PREFIXO = 'cantaigorete-tv-';
 const meuId = Math.random().toString(36).slice(2,10);
-const sala = { code:null, es:null, tvViva:false, aoReceber:null };
+const sala = { code:null, es:null, tvViva:false, aoReceber:null, souTV:false, peer:null, conn:null, conns:[] };
 let salaAvancar = false;
 const topico = c => 'cantaigorete-sala-' + c;
+const jaVistas = new Set();
+function marcarVista(id){ jaVistas.add(id); if(jaVistas.size > 600) jaVistas.delete(jaVistas.values().next().value); }
+function entregar(m, origem){
+  if(!m || m.de===meuId) return;
+  if(m.id){ if(jaVistas.has(m.id)) return; marcarVista(m.id); }
+  if(sala.souTV) p2pRepassar(m, origem);          // a TV repassa pros outros celulares
+  sala.aoReceber && sala.aoReceber(m);
+}
 function salaEnviar(msg){
   if(!sala.code) return;
-  msg.de = meuId;
-  fetch(NTFY + topico(sala.code), {method:'POST', body: JSON.stringify(msg)}).catch(()=>{});
+  msg.de = meuId; msg.id = meuId + '-' + Math.random().toString(36).slice(2,9); marcarVista(msg.id);
+  const txt = JSON.stringify(msg);
+  if(sala.souTV) sala.conns.forEach(c => { try{ if(c.open) c.send(txt); }catch(e){} });
+  else if(sala.conn && sala.conn.open){ try{ sala.conn.send(txt); }catch(e){} }
+  fetch(NTFY + topico(sala.code), {method:'POST', body: txt}).catch(()=>{});
 }
 function salaOuvir(code, aoReceber, aoAbrir){
   if(sala.es) sala.es.close();
   sala.code = code; sala.aoReceber = aoReceber;
-  sala.es = new EventSource(NTFY + topico(code) + '/sse');
-  sala.es.onopen = () => { aoAbrir && aoAbrir(); };
-  sala.es.onmessage = (e) => {
-    let d; try{ d = JSON.parse(e.data); }catch(x){ return; }
-    if(d.event && d.event!=='message') return;
-    let m; try{ m = JSON.parse(d.message); }catch(x){ return; }
-    if(!m || m.de===meuId) return;
-    sala.aoReceber && sala.aoReceber(m);
-  };
+  try{
+    sala.es = new EventSource(NTFY + topico(code) + '/sse');
+    sala.es.onopen = () => { aoAbrir && aoAbrir(); };
+    sala.es.onmessage = (e) => {
+      let d; try{ d = JSON.parse(e.data); }catch(x){ return; }
+      if(d.event && d.event!=='message') return;
+      let m; try{ m = JSON.parse(d.message); }catch(x){ return; }
+      entregar(m, null);
+    };
+  }catch(e){}
+  if(sala.souTV) p2pTV(code); else p2pCelular(code, aoAbrir);
 }
-function salaFechar(){ if(sala.es) sala.es.close(); sala.es=null; sala.code=null; sala.tvViva=false; sala.rank=null; }
+function salaFechar(){
+  if(sala.es) sala.es.close();
+  try{ sala.peer && sala.peer.destroy(); }catch(e){}
+  sala.es=null; sala.peer=null; sala.conn=null; sala.conns=[]; sala.code=null; sala.tvViva=false; sala.rank=null;
+}
+/* ---------- conexão direta (PeerJS) ---------- */
+function carregarPeer(cb){
+  if(window.Peer) return cb();
+  const fontes = ['https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js', 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'];
+  const tentar = i => {
+    if(i>=fontes.length) return;               // sem conexão direta: segue só pela reserva
+    const sc = document.createElement('script'); sc.src = fontes[i];
+    sc.onload = () => { if(window.Peer) cb(); else tentar(i+1); };
+    sc.onerror = () => tentar(i+1);
+    document.head.appendChild(sc);
+  };
+  tentar(0);
+}
+function lerP2P(d){ try{ return typeof d==='string' ? JSON.parse(d) : d; }catch(e){ return null; } }
+function p2pRepassar(m, origem){
+  const txt = JSON.stringify(m);
+  sala.conns.forEach(c => { if(c!==origem){ try{ if(c.open) c.send(txt); }catch(e){} } });
+}
+function p2pTV(code){
+  carregarPeer(() => {
+    if(sala.code!==code) return;
+    let p; try{ p = new Peer(P2P_PREFIXO + code, window.PEER_OPCOES || {}); }catch(e){ return; }
+    sala.peer = p; sala.conns = [];
+    p.on('connection', c => {
+      c.on('open', () => { sala.conns.push(c); setTimeout(() => { tvAnunciar(); tvMandarRank(); }, 300); });
+      c.on('data', d => entregar(lerP2P(d), c));
+      c.on('close', () => { sala.conns = sala.conns.filter(x => x!==c); });
+      c.on('error', () => {});
+    });
+    p.on('disconnected', () => { try{ if(!p.destroyed) p.reconnect(); }catch(e){} });
+    p.on('error', e => {
+      // o código ainda está preso de uma aba anterior: tenta de novo em instantes
+      if(e && (e.type==='unavailable-id' || e.type==='network' || e.type==='server-error' || e.type==='socket-error')){
+        try{ p.destroy(); }catch(x){}
+        setTimeout(() => { if(sala.code===code && sala.peer===p) p2pTV(code); }, 4000);
+      }
+    });
+  });
+}
+function p2pCelular(code, aoAbrir){
+  carregarPeer(() => {
+    if(sala.code!==code) return;
+    let p; try{ p = new Peer(window.PEER_OPCOES || {}); }catch(e){ return; }
+    sala.peer = p;
+    let tentativa = 0;
+    const conectar = () => {
+      if(sala.code!==code || sala.peer!==p || p.destroyed) return;
+      const minha = ++tentativa;
+      let c; try{ c = p.connect(P2P_PREFIXO + code, {reliable:true}); }catch(e){ setTimeout(conectar, 3000); return; }
+      const deNovo = () => { if(minha===tentativa) setTimeout(conectar, 3000); };
+      c.on('open', () => {
+        sala.conn = c;
+        if(!sala.tvViva){ sala.tvViva = true; mostrarConexao(); }
+        aoAbrir && aoAbrir();
+      });
+      c.on('data', d => entregar(lerP2P(d), c));
+      c.on('close', () => { if(sala.conn===c) sala.conn = null; deNovo(); });
+      c.on('error', deNovo);
+      setTimeout(() => { if(!c.open && minha===tentativa){ try{ c.close(); }catch(e){} deNovo(); } }, 9000);
+    };
+    p.on('open', conectar);
+    p.on('disconnected', () => { try{ if(!p.destroyed) p.reconnect(); }catch(e){} });
+    p.on('error', e => { if(e && e.type==='peer-unavailable'){ /* TV ainda não abriu: tenta de novo */ setTimeout(conectar, 3000); } });
+  });
+}
 const ALFA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const novoCodigo = () => Array.from({length:6},()=>ALFA[Math.floor(Math.random()*ALFA.length)]).join('');
 
@@ -1853,6 +1940,8 @@ function mostrarConexao(){
   $('conexao').classList.toggle('ok', on && sala.tvViva);
   $('cx-titulo').textContent = on ? 'Palco ' + sala.code : 'Conectar à TV ou notebook';
   $('cx-status').textContent = on ? (sala.tvViva ? 'conectado' : 'procurando a tela…') : '';
+  clearTimeout(sala.avisoTimer);
+  if(on && !sala.tvViva) sala.avisoTimer = setTimeout(() => { if(sala.code && !sala.tvViva) $('cx-status').textContent = 'não achou ainda: confira se o código é o da TV'; }, 15000);
   $('cx-status').className = 'hint ' + (sala.tvViva ? 'st-ok' : 'st-esp');
   $('cx-texto').hidden = on; $('cx-form').hidden = on; $('cx-sair').hidden = !on;
   $('m-sala').hidden = !on;
@@ -1949,6 +2038,24 @@ function tvMostrarPalpites(){
 function tvTela(qual){
   $('tv-palco').hidden = qual!=='palco';
   $('tv-res').hidden = qual!=='res';
+  tvMusica();
+}
+/* trilha do app tocando baixinho enquanto a TV está na tela da sala (para quando alguém canta) */
+let tvMusicaLigada = true;
+try{ tvMusicaLigada = localStorage.getItem('cantai-tv-musica') !== '0'; }catch(e){}
+function tvMusica(){
+  if(!sala.souTV) return;
+  const naSala = $('tv-ativar').hidden && $('tv-palco').hidden && $('tv-res').hidden;
+  const a = showAudio();
+  if(tvMusicaLigada && naSala){
+    clearInterval(tvMusica.fade); a.loop = true;
+    if(a.paused){ a.volume = 0; const pr = a.play(); if(pr && pr.catch) pr.catch(()=>{}); }
+    let v = a.volume; tvMusica.fade = setInterval(() => { v = Math.min(.35, v + .03); a.volume = v; if(v>=.35) clearInterval(tvMusica.fade); }, 60);
+  } else if(!a.paused){
+    clearInterval(tvMusica.fade);
+    let v = a.volume; tvMusica.fade = setInterval(() => { v -= .05; a.volume = Math.max(0, v); if(v<=0){ clearInterval(tvMusica.fade); a.pause(); } }, 40);
+  }
+  if($('tv-musica')) $('tv-musica').textContent = 'Música: ' + (tvMusicaLigada ? 'ligada' : 'desligada');
 }
 function tvLerRank(){ try{ return JSON.parse(localStorage.getItem('cantai-tv-rank')||'[]'); }catch(e){ return []; } }
 function tvSalvarRank(r){ try{ localStorage.setItem('cantai-tv-rank', JSON.stringify(r)); localStorage.setItem('cantai-tv-rank-quando', String(Date.now())); }catch(e){} }
@@ -2128,6 +2235,7 @@ function tvResultado(m){
   }, 1900);
 }
 function iniciarTV(){
+  sala.souTV = true;
   document.body.classList.add('tv');
   $('tv').hidden = false;
   let code = null;
@@ -2147,7 +2255,12 @@ function iniciarTV(){
   $('tvrk-melhor').onclick = () => { tvRankModo='melhor'; tvRank(); };
   // alterna sozinho entre as duas visões, pra quem está só olhando a TV
   clearInterval(tvRankAuto); tvRankAuto = setInterval(() => { if(!$('tv-palco').hidden || !$('tv-res').hidden) return; tvRankModo = tvRankModo==='total' ? 'melhor' : 'total'; tvRank(); }, 12000);
-  const ativar = () => { $('tv-ativar').hidden = true; document.body.classList.remove('show-na-tv'); showParar(); try{ ac().resume(); tom(660,0,.12,'sine',.05); }catch(e){} };
+  const ativar = () => {
+    $('tv-ativar').hidden = true; document.body.classList.remove('show-na-tv'); cancelAnimationFrame(showSt.raf);
+    try{ ac().resume(); }catch(e){}
+    tvMusica();   // a trilha segue tocando na tela da sala
+  };
+  $('tv-musica').onclick = () => { tvMusicaLigada = !tvMusicaLigada; try{ localStorage.setItem('cantai-tv-musica', tvMusicaLigada?'1':'0'); }catch(e){} tvMusica(); };
   // o show de abertura passa ao lado do logo enquanto ninguém aperta OK
   const slot = $('tv-show-slot'); slot.appendChild($('show'));
   const ajustar = () => { $('show').style.setProperty('--k', (slot.clientHeight/500).toFixed(3)); };
