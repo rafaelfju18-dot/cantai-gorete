@@ -1566,38 +1566,46 @@ function encerrar(){
 const clamp = x => Math.max(0, Math.min(1, x));
 function calcular(){
   if(frames.length < 40) return null; // menos de ~2 s de voz
-  // afinação: proximidade das notas + encaixe numa escala
-  // vídeos de karaokê às vezes estão fora do Lá 440: descobre o "deslocamento" geral e desconta
+  // Sem a melodia original, a afinação olha duas coisas: se a voz cai perto das notas
+  // musicais e se as notas cantadas formam uma escala (como uma melodia de verdade).
+  // Vídeos de karaokê às vezes estão fora do Lá 440: descobre o deslocamento geral e desconta.
   let sx=0, sy=0; frames.forEach(f=>{ const a=2*Math.PI*f.midi; sx+=Math.cos(a); sy+=Math.sin(a); });
   const off = Math.atan2(sy,sx)/(2*Math.PI);
-  let prox = 0, afinados = 0; const hist = new Array(12).fill(0);
-  frames.forEach(f => { const m=f.midi-off, n=Math.round(m), c=Math.abs(m-n)*100; if(c<=15) afinados++; prox += c<=15 ? 1 : Math.max(0,(50-c)/35); hist[((n%12)+12)%12]++; });
-  prox /= frames.length;
+  let somaCents = 0, afinados = 0; const hist = new Array(12).fill(0);
+  frames.forEach(f => { const m=f.midi-off, n=Math.round(m), c=Math.abs(m-n)*100; somaCents += Math.min(c, 40); if(c<=25) afinados++; hist[((n%12)+12)%12]++; });
+  const mediaCents = somaCents/frames.length;           // 0 = perfeito; ~22 = notas ao acaso
   const maior = [0,2,4,5,7,9,11]; let melhor = 0;
   for(let k=0;k<12;k++){ let s=0; maior.forEach(i=>s+=hist[(k+i)%12]); melhor=Math.max(melhor,s); }
-  const encaixe = melhor/frames.length;
-  const af = 0.7*clamp((prox-0.6)/0.3) + 0.3*clamp((encaixe-0.6)/0.35);
-  // estabilidade: oscilação dentro das notas sustentadas
-  const desvios = []; let seg = [frames[0]];
-  const fecha = () => { if(seg.length>=4){ const m=seg.reduce((a,f)=>a+f.midi,0)/seg.length; desvios.push(Math.sqrt(seg.reduce((a,f)=>a+Math.pow(f.midi-m,2),0)/seg.length)*100); } };
+  const encaixe = melhor/frames.length;                 // ~0,6 = notas ao acaso; 1 = tudo na escala
+  const afNota = clamp((25 - mediaCents)/13);           // generoso: até ~11 cents de média já é nota cheia
+  const afEscala = clamp((encaixe - 0.64)/0.26);
+  const af = clamp(0.55*afNota + 0.45*afEscala);
+  // firmeza: quanto a voz balança dentro de cada nota segurada (vibrato leve não é punido)
+  const desvios = []; let seg = [frames[0]], sustentados = 0;
+  const fecha = () => { if(seg.length>=6) sustentados += seg.length; if(seg.length>=4){ const m=seg.reduce((a,f)=>a+f.midi,0)/seg.length; desvios.push(Math.sqrt(seg.reduce((a,f)=>a+Math.pow(f.midi-m,2),0)/seg.length)*100); } };
   for(let i=1;i<frames.length;i++){
     const f=frames[i], p=frames[i-1];
-    if(Math.round(f.midi)===Math.round(p.midi) && f.t-p.t<120) seg.push(f); else { fecha(); seg=[f]; }
+    if(Math.round(f.midi-off)===Math.round(p.midi-off) && f.t-p.t<120) seg.push(f); else { fecha(); seg=[f]; }
   }
   fecha();
   const dp = desvios.length ? desvios.reduce((a,b)=>a+b,0)/desvios.length : 40;
-  const es = clamp(1-(dp-8)/30);
-  // energia: dinâmica do volume + quanto do tempo teve voz
+  const sust = sustentados/frames.length;              // cantar segura notas; falar desliza o tempo todo
+  const es = clamp(0.55*clamp(1-(dp-14)/22) + 0.45*clamp((sust-0.25)/0.45));
+  // energia: variação de volume (interpretação) + quanto da música a pessoa cantou de verdade
   const db = frames.map(f=>20*Math.log10(f.rms)).sort((a,b)=>a-b);
   const faixa = db[Math.floor(db.length*0.9)] - db[Math.floor(db.length*0.1)];
   const duracao = Math.max(1, (ultimaVoz-primeiraVoz)/1000);
   const presenca = (frames.length*0.05)/duracao;
-  const en = 0.5*clamp(faixa/18) + 0.5*clamp(presenca/0.5);
-  // tempo: a nota completa só vale com pelo menos 1 minuto de voz; trechos curtos ficam com nota baixa
-  const T = frames.length*0.05, fT = clamp(T/60), fator = Math.pow(fT, 0.6);
-  // quem fica afinado por mais tempo ganha um bônus de até 5 pontos
-  const afinSeg = afinados*0.05, tecnica = 0.58*af + 0.25*es + 0.17*en;
-  const nota = Math.round(Math.min(100, (100*tecnica + 5*clamp(afinSeg/45)*tecnica) * fator));
+  const en = 0.4*clamp(faixa/10) + 0.6*clamp(presenca/0.45);
+  // técnica vira nota "de festa": quem canta a música toda já parte de uns 35; a afinação decide o resto
+  const tecnica = 0.62*af + 0.23*es + 0.15*en;
+  let nota = 30 + 65*Math.pow(tecnica, 0.85);
+  // bônus de palco: muito tempo afinado e empolgação
+  const afinSeg = afinados*0.05;
+  nota += 3*clamp(afinSeg/40) * af + (en>0.75 && af>0.4 ? 2 : 0);
+  // tempo: a nota completa vale a partir de 40 s de voz; trechos curtos ficam bem abaixo
+  const T = frames.length*0.05, fT = clamp(T/40), fator = Math.pow(fT, 0.85);
+  nota = Math.round(Math.max(0, Math.min(100, nota*fator)));
   return {nota, af:Math.round(af*100), es:Math.round(es*100), en:Math.round(en*100), tp:Math.round(fT*100), seg:Math.round(T), afinSeg:Math.round(afinSeg), fator};
 }
 
@@ -1629,7 +1637,7 @@ const SELOS = {
 };
 function faixa(n){ return n>=90?'lenda':n>=80?'estrela':n>=65?'bom':n>=50?'medio':'baixo'; }
 function dica(r){
-  if(r.fator < 0.95) return 'Você cantou ' + r.seg + ' s com voz. A nota completa vale a partir de 1 minuto cantando.';
+  if(r.fator < 0.95) return 'Você cantou ' + r.seg + ' s com voz. A nota completa vale a partir de 40 segundos cantando.';
   if(r.afinSeg >= 30 && r.af >= 60) return 'Ficou afinado por ' + r.afinSeg + ' s. Isso pesou a favor!';
   const k = [['af',r.af],['es',r.es],['en',r.en]].sort((a,b)=>a[1]-b[1]);
   if(k[0][1] >= 70){ const top = k[2][0]; return DICAS.top[['af','es','en'].indexOf(top)]; }
