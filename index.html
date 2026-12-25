@@ -48,6 +48,10 @@ input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(-
 .hint{font-size:13px;color:var(--muted);margin:0}
 .hint a{color:var(--spot)}
 .btn{appearance:none;border:0;border-radius:999px;padding:16px 22px;font:800 18px var(--display);cursor:pointer;background:var(--spot);color:var(--ink);width:100%;box-shadow:0 8px 24px rgba(230,57,70,.28)}
+.excluir-btn{appearance:none;background:none;border:0;color:var(--muted);font:600 13px var(--body);text-decoration:underline;text-underline-offset:3px;padding:8px;cursor:pointer;align-self:center}
+.excluir-btn.confirma{color:var(--spot);text-decoration:none;border:1px solid var(--spot);border-radius:999px;padding:8px 14px}
+.rank .rk-x{appearance:none;background:none;border:1px solid var(--line);color:var(--muted);border-radius:999px;font:600 11px var(--body);padding:4px 9px;margin-left:8px;cursor:pointer;flex:none}
+.rank .rk-x.confirma{border-color:var(--spot);color:var(--spot)}
 .btn.ghost{background:transparent;color:var(--fg);border:1px solid var(--line);font:600 15px var(--body);padding:12px 18px;box-shadow:none}
 .btn.stop{background:var(--warn);color:#2b0a03}
 #player-box{border-radius:14px;overflow:hidden;background:#000;aspect-ratio:16/9;max-width:100%}
@@ -274,6 +278,18 @@ input[type=search]{width:100%;background:var(--panel);border:1px solid var(--lin
 .boas-rodape{text-align:center;color:var(--muted);font-size:13px;margin:0}
 .voltas{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;font-size:14px;color:var(--muted)}
 .voltas b{color:var(--fg)}
+.tv-gerenciar{position:fixed;inset:0;z-index:24;background:rgba(10,6,8,.82);display:flex;align-items:center;justify-content:center}
+.tv-gerenciar[hidden]{display:none}
+.tvg-caixa{width:min(900px,80vw);max-height:84vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:2vw;padding:3vh 2.4vw;display:flex;flex-direction:column;gap:1.6vh}
+.tvg-topo{display:flex;align-items:center;justify-content:space-between}
+.tvg-topo b{font:400 2.6vw var(--poster);text-transform:uppercase}
+.tvg-lista{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:1vh}
+.tvg-lista li{display:flex;align-items:center;gap:1.4vw;padding:1.2vh 1.2vw;border:1px solid var(--line);border-radius:1vw;font-size:1.5vw}
+.tvg-lista li span{flex:1;display:flex;flex-direction:column}
+.tvg-lista li small{color:var(--muted);font-size:1.1vw}
+.tvg-lista li b{font:400 2.2vw var(--poster)}
+.tv-trocar.confirma{border-color:var(--spot);color:var(--spot)}
+.tvr-excluir{margin:0;align-self:center}
 .tv-trocar{appearance:none;background:none;border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:.6vh 1.2vw;font:600 1.1vw var(--body);cursor:pointer;margin-left:1.5vw}
 @media (prefers-reduced-motion:reduce){.a-cel{transition:none}}
 .virar-tv{display:block;text-align:center;text-decoration:none;padding:14px;font-size:15px}
@@ -724,6 +740,7 @@ details.ajuda ol{margin:0;padding-left:20px;display:flex;flex-direction:column;g
       <button type="button" class="mini" id="prox-parar">Parar a sequência</button>
     </div>
     <button class="btn" id="denovo">Próximo cantor</button>
+    <button type="button" class="excluir-btn" id="res-excluir" hidden>Excluir essa música do ranking</button>
     <div class="duo">
       <button class="btn ghost" id="res-rank">Ver ranking</button>
       <button class="btn ghost" id="res-inicio">Início</button>
@@ -768,6 +785,7 @@ details.ajuda ol{margin:0;padding-left:20px;display:flex;flex-direction:column;g
       <button type="button" id="rk-melhor" aria-pressed="false">Melhores notas<small>cada apresentação</small></button>
     </div>
     <ol class="rank" id="rank"></ol>
+    <p class="hint" id="rank-excluir-nota" hidden style="margin:0">Cantou sem querer? Toque em “Excluir” na sua apresentação. Na TV ou no notebook dá pra excluir qualquer uma.</p>
     <p class="hint" id="rank-vazio">Ninguém cantou ainda. Toque em “Início” e comece a primeira rodada.</p>
     <button class="btn" id="ver-trofeus">Encerrar a noite e ver troféus</button>
     <button class="btn ghost" id="zerar">Zerar ranking</button>
@@ -860,7 +878,7 @@ details.ajuda ol{margin:0;padding-left:20px;display:flex;flex-direction:column;g
 <section id="tv" hidden>
   <div class="tv-topo">
     <div class="logo"><span class="m-cantai">Cantaí</span><span class="m-gorete">Gorete</span></div>
-    <div class="tv-codigo">Código da sala <b id="tv-cod">------</b><button type="button" class="tv-trocar" id="tv-musica">Música: ligada</button><button type="button" class="tv-trocar" id="tv-nova-noite">Nova noite</button><button type="button" class="tv-trocar" id="tv-cheia">Tela cheia</button><button type="button" class="tv-trocar" id="tv-trocar">Usar como celular</button></div>
+    <div class="tv-codigo">Código da sala <b id="tv-cod">------</b><button type="button" class="tv-trocar" id="tv-musica">Música: ligada</button><button type="button" class="tv-trocar" id="tv-ger">Músicas da noite</button><button type="button" class="tv-trocar" id="tv-nova-noite">Nova noite</button><button type="button" class="tv-trocar" id="tv-cheia">Tela cheia</button><button type="button" class="tv-trocar" id="tv-trocar">Usar como celular</button></div>
   </div>
   <div class="tv-corpo">
     <div class="tv-card">
@@ -883,6 +901,14 @@ details.ajuda ol{margin:0;padding-left:20px;display:flex;flex-direction:column;g
       <p class="hint" id="tv-rank-vazio" style="font-size:1.5vw">Quem vai abrir a noite?</p>
     </div>
   </div>
+  <div class="tv-gerenciar" id="tv-gerenciar" hidden role="dialog" aria-label="Músicas da noite">
+    <div class="tvg-caixa">
+      <div class="tvg-topo"><b>Músicas da noite</b><button type="button" class="tv-trocar" id="tvg-fechar">Fechar</button></div>
+      <p class="hint" style="font-size:1.2vw;margin:0">Cantou sem querer? Exclua aqui. A nota e os pontos de palpite daquela música saem do ranking.</p>
+      <ul class="tvg-lista" id="tvg-lista"></ul>
+      <p class="hint" id="tvg-vazio" style="font-size:1.4vw">Ninguém cantou ainda nesta noite.</p>
+    </div>
+  </div>
   <div id="tv-palco" hidden>
     <div id="tv-player-box"><div id="tv-player"></div><div class="tv-video-erro" id="tv-video-erro" hidden><b>Esse vídeo não abriu</b><span id="tv-ve-msg"></span><span class="hint">No celular: toque em Encerrar e cole outro link.</span></div></div>
     <div id="tv-sem-video" hidden><p class="capa-pre" style="font-size:1.4vw">No palco agora</p><div class="tv-sv-nome" id="tv-sv-nome"></div><div class="tv-sv-onda" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div><p class="hint" style="font-size:1.4vw;margin:0">A música está tocando no celular</p></div>
@@ -897,6 +923,7 @@ details.ajuda ol{margin:0;padding-left:20px;display:flex;flex-direction:column;g
       <p class="comment" id="tvr-coment"></p>
       <p class="dica" id="tvr-dica"></p>
       <p class="tvr-palp" id="tvr-palp" hidden></p>
+      <button type="button" class="tv-trocar tvr-excluir" id="tvr-excluir" hidden>Excluir esta música</button>
       <div class="placar" id="tvr-placar" hidden></div>
       <div class="bars" id="tvr-bars" hidden>
         <div class="bar-row"><span>Afinação</span><div class="track"><div class="fill" id="tb-af"></div></div><b id="tv-af">0</b></div>
@@ -947,7 +974,7 @@ if(!Array.prototype.includes) Array.prototype.includes = function(x){ return thi
 const $ = id => document.getElementById(id);
 const NOTAS = ['Dó','Dó#','Ré','Ré#','Mi','Fá','Fá#','Sol','Sol#','Lá','Lá#','Si'];
 let modo = 'aqui', ytPlayer = null, ytReady = false, ytQueued = null;
-let tipo = 'solo', duelo = null, desafioAtual = '', palpitesAtuais = [], salaRodada = '';
+let tipo = 'solo', duelo = null, desafioAtual = '', palpitesAtuais = [], salaRodada = '', rodadaId = '';
 function cantorAtual(){ return duelo ? duelo.nomes[duelo.i] : ($('nome').value.trim() || 'Cantor sem nome'); }
 const DESAFIOS = ['Cante como um robô','Cante sussurrando','Cante sem rir','Cante como cantor de ópera','Cante dançando','Cante de olhos fechados','Cante olhando para alguém da família','Cante como se fosse o último show da sua vida','Cante fazendo careta','Cante como se estivesse tremendo de frio','Cante com a mão no coração o tempo todo','Cante em câmera lenta nos refrões'];
 
@@ -1442,6 +1469,23 @@ function salvarRank(r){ try{ localStorage.setItem('cantai-rank', JSON.stringify(
 // uma "noite" acaba 4 horas depois da última música: na próxima abertura o ranking começa do zero
 (function(){ try{ const q = +localStorage.getItem('cantai-rank-quando') || 0; if(Date.now() - q > 4*3600e3){ localStorage.setItem('cantai-rank','[]'); localStorage.setItem('cantai-palpites','{}'); } }catch(e){} })();
 let rankModo = 'total';
+function minhas(){ try{ return JSON.parse(localStorage.getItem('cantai-minhas')||'[]'); }catch(e){ return []; } }
+function guardarMinha(rid){ try{ const l = minhas().filter(x=>x!==rid); l.push(rid); localStorage.setItem('cantai-minhas', JSON.stringify(l.slice(-60))); }catch(e){} }
+// botão que pede um segundo toque pra confirmar (sem janelas do navegador)
+function doisToques(btn, txtConfirma, acao){
+  if(btn.dataset.confirma){ delete btn.dataset.confirma; btn.classList.remove('confirma'); acao(); return; }
+  btn.dataset.confirma = '1'; btn.dataset.txt = btn.textContent; btn.textContent = txtConfirma; btn.classList.add('confirma');
+  clearTimeout(btn._t); btn._t = setTimeout(() => { if(btn.dataset.confirma){ delete btn.dataset.confirma; btn.classList.remove('confirma'); btn.textContent = btn.dataset.txt; } }, 4000);
+}
+function excluirApresentacao(rid){
+  if(!rid) return;
+  salvarRank(lerRank().filter(x => x.rid!==rid));
+  if(sala.code){
+    salaEnviar({t:'excluir', rid, nome: meuNome()});
+    if(sala.rank) sala.rank = sala.rank.filter(x => x.rid!==rid);
+  }
+  mostrarRank();
+}
 function mostrarRank(){
   const todas = rankAtual();
   $('rank-titulo').textContent = emSalaComRank() ? 'Ranking da sala ' + sala.code : 'Ranking da noite';
@@ -1455,14 +1499,25 @@ function mostrarRank(){
     const w=document.createElement('span'); w.className='who'; w.textContent=nome;
     const h=document.createElement('small'); h.textContent=extra; w.appendChild(h);
     const b=document.createElement('b'); b.textContent=valor;
-    li.append(p,w,b); ol.appendChild(li);
+    li.append(p,w,b); ol.appendChild(li); return li;
   };
   if(rankModo==='total'){
     const soma = {};
     todas.forEach(x=>{ const k=x.nome; const v=soma[k]=soma[k]||{pts:0,n:0,p:0}; v.pts+=x.nota; if(x.tipo==='palpite') v.p++; else v.n++; });
     Object.entries(soma).sort((a,b)=>b[1].pts-a[1].pts).slice(0,15).forEach(([nome,v],i)=>linha(i, nome, descreverContagem(v.n, v.p), v.pts));
   } else {
-    todas.filter(x=>x.tipo!=='palpite').sort((a,b)=>b.nota-a.nota).slice(0,10).forEach((x,i)=>linha(i, x.nome, x.musica || x.hora, x.nota));
+    const meus = minhas(), naSala = emSalaComRank();
+    todas.filter(x=>x.tipo!=='palpite').sort((a,b)=>b.nota-a.nota).slice(0,10).forEach((x,i)=>{
+      const li = linha(i, x.nome, x.musica || x.hora, x.nota);
+      // dá pra excluir a própria apresentação (ou qualquer uma, no ranking só deste celular)
+      if(x.rid && (!naSala || meus.indexOf(x.rid)>=0)){
+        const bx = document.createElement('button'); bx.type='button'; bx.className='rk-x'; bx.textContent='Excluir';
+        bx.setAttribute('aria-label', 'Excluir a apresentação de ' + x.nome);
+        bx.onclick = () => doisToques(bx, 'Confirmar?', () => excluirApresentacao(x.rid));
+        li.appendChild(bx);
+      }
+    });
+    $('rank-excluir-nota').hidden = !todas.some(x => x.rid && x.tipo!=='palpite' && (!naSala || meus.indexOf(x.rid)>=0));
   }
 }
 $('rk-total').onclick = () => { rankModo='total'; mostrarRank(); };
@@ -1537,6 +1592,7 @@ function seguirRodada(){
   $('live-desafio').hidden = !desafioAtual; $('live-desafio').querySelector('span').textContent = desafioAtual;
   palpitesAtuais = (!duelo && $('x-palpite').checked && !naSalaAoVivo()) ? lerPalpites() : [];
   salaRodada = (naSalaAoVivo() && !duelo && $('x-palpite').checked) ? Math.random().toString(36).slice(2,9) : '';
+  rodadaId = Math.random().toString(36).slice(2,8);
   try{ if(cantorAtual() && cantorAtual()!=='Cantor sem nome' && !duelo) localStorage.setItem('cantai-eu', cantorAtual()); }catch(e){}
   $('nota').textContent = '–'; $('status').textContent = 'Esperando a voz…'; $('tempo').textContent = '0:00'; $('contagem').hidden = true;
   try{ if(navigator.wakeLock) navigator.wakeLock.request('screen').then(w => { wake = w; }, () => {}); }catch(e){}
@@ -1754,6 +1810,7 @@ function resultado(r){
   $('res-nome').textContent = nome;
   ['af','es','en','tp'].forEach(k=>{ $('b-'+k).style.width='0%'; $('v-'+k).textContent='–'; });
   $('res-selo').hidden = true; $('res-rec').hidden = true; $('res-coment').textContent=''; $('res-dica').textContent='';
+  $('res-excluir').hidden = true;
   if(!r){
     $('res-espera').hidden = true; $('res-nota').style.visibility='visible'; $('res-nota').innerHTML = '–';
     $('res-coment').textContent = 'Não deu pra ouvir a voz o suficiente. Segure o celular mais perto da boca e tente de novo.';
@@ -1765,9 +1822,11 @@ function resultado(r){
   }
   const melhorAntes = Math.max(-1, ...rankAtual().filter(x=>x.tipo!=='palpite').map(x=>x.nota));
   const d = new Date();
-  const rank = lerRank(); rank.push({nome, nota:r.nota, musica:tituloAtual(), af:r.af, es:r.es, en:r.en, desafio:desafioAtual, hora:String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')});
+  guardarMinha(rodadaId);
+  const rank = lerRank(); rank.push({rid:rodadaId, nome, nota:r.nota, musica:tituloAtual(), af:r.af, es:r.es, en:r.en, desafio:desafioAtual, hora:String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')});
   if(duelo) duelo.notas[duelo.i] = r.nota;
-  if(sala.code) salaEnviar({t:'result', nome, r, rodada:salaRodada, musica:tituloAtual(), desafio:desafioAtual, duelo: duelo ? {nomes:duelo.nomes, notas:duelo.notas, fim: duelo.i===1} : null});
+  $('res-excluir').hidden = false; $('res-excluir').textContent = 'Excluir essa música do ranking'; delete $('res-excluir').dataset.confirma; $('res-excluir').dataset.rid = rodadaId;
+  if(sala.code) salaEnviar({t:'result', nome, r, rid:rodadaId, rodada:salaRodada, musica:tituloAtual(), desafio:desafioAtual, duelo: duelo ? {nomes:duelo.nomes, notas:duelo.notas, fim: duelo.i===1} : null});
   let ganhadoresPalpite = [];
   if(palpitesAtuais.length){
     const melhorDif = Math.min(...palpitesAtuais.map(p=>Math.abs(p.v-r.nota)));
@@ -1841,6 +1900,11 @@ $('denovo').onclick = () => {
     tipo='solo'; prepararQuem(); telas('quem');
   }
 };
+$('res-excluir').onclick = () => doisToques($('res-excluir'), 'Toque de novo pra excluir', () => {
+  excluirApresentacao($('res-excluir').dataset.rid);
+  $('res-excluir').textContent = 'Música excluída do ranking'; $('res-excluir').disabled = true;
+  setTimeout(() => { $('res-excluir').hidden = true; $('res-excluir').disabled = false; }, 2500);
+});
 $('res-rank').onclick = () => { revelaId++; pararProxima(); if(duelo && duelo.i===1) duelo=null; telas('rank'); };
 $('res-inicio').onclick = () => { revelaId++; pararProxima(); if(duelo && duelo.i===1) duelo=null; telas('home'); };
 
@@ -2124,14 +2188,14 @@ $('pp-enviar').onclick = () => {
 // cada celular da sala guarda as apresentações dos outros, pra o ranking ficar igual em todos
 // o ranking da sala viaja compacto (as mensagens têm limite de tamanho)
 function empacotarRank(r){
-  let l = r.slice(-80).map(x => [x.nome, x.nota, x.tipo==='palpite'?1:0, x.af||0, x.es||0, x.en||0, (x.musica||'').slice(0,28), x.desafio?1:0]);
+  let l = r.slice(-80).map(x => [x.nome, x.nota, x.tipo==='palpite'?1:0, x.af||0, x.es||0, x.en||0, (x.musica||'').slice(0,28), x.desafio?1:0, x.rid||'']);
   while(JSON.stringify(l).length > 3200 && l.length > 1){
     const i = l.findIndex(e => e[6]); if(i>=0) l.forEach(e => e[6]=''); else l.shift();
   }
   return l;
 }
 function desempacotarRank(l){
-  return (l||[]).map(e => ({nome:e[0], nota:e[1], tipo:e[2]?'palpite':undefined, af:e[3]||undefined, es:e[4]||undefined, en:e[5]||undefined, musica:e[6]||'', desafio:e[7]?'sim':''}));
+  return (l||[]).map(e => ({nome:e[0], nota:e[1], tipo:e[2]?'palpite':undefined, af:e[3]||undefined, es:e[4]||undefined, en:e[5]||undefined, musica:e[6]||'', desafio:e[7]?'sim':'', rid:e[8]||''}));
 }
 function aplicarPalpitesDaSala(m){
   if(!m.ganhadores) return;
@@ -2307,7 +2371,32 @@ function tvTocar(m){
     querTocar = true; if(pronto) tocar();
   }, 1000);
 }
-let tvIndice = -1, tvCantorDe = '';
+let tvIndice = -1, tvCantorDe = '', tvUltimaRid = '';
+function tvExcluir(rid, quem){
+  const r = tvLerRank(), alvo = r.find(x => x.rid===rid && x.tipo!=='palpite');
+  if(!alvo) return;
+  tvSalvarRank(r.filter(x => x.rid!==rid));     // sai a nota e os pontos de palpite daquela música
+  tvRank(); tvGerenciar(); tvMandarRank();
+  if(rid===tvUltimaRid){ $('tvr-excluir').hidden = true; }
+  const el = $('tv-aviso'); el.textContent = 'Música de ' + alvo.nome + ' excluída do ranking';
+  el.hidden = false; el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+  clearTimeout(tvAvisoEntrada.t); tvAvisoEntrada.t = setTimeout(() => { el.hidden = true; }, 3500);
+}
+function tvGerenciar(){
+  const ul = $('tvg-lista'); if(!ul || $('tv-gerenciar').hidden) return;
+  ul.textContent = '';
+  const lst = tvLerRank().filter(x => x.tipo!=='palpite').reverse();
+  $('tvg-vazio').hidden = lst.length>0;
+  lst.forEach(x => {
+    const li = document.createElement('li');
+    const t = document.createElement('span'); t.textContent = x.nome; const sm = document.createElement('small'); sm.textContent = x.musica || ''; t.appendChild(sm);
+    const n = document.createElement('b'); n.textContent = x.nota;
+    const bx = document.createElement('button'); bx.type='button'; bx.className='tv-trocar'; bx.textContent='Excluir';
+    bx.onclick = () => { if(!x.rid){ x.rid = Math.random().toString(36).slice(2,8); const r = tvLerRank(); const k = r.find(y => !y.rid && y.nome===x.nome && y.nota===x.nota && y.tipo!=='palpite'); if(k){ k.rid = x.rid; tvSalvarRank(r); } }
+      doisToques(bx, 'Confirmar?', () => tvExcluir(x.rid)); };
+    li.append(t, n, bx); ul.appendChild(li);
+  });
+}
 function tvVideoFalhou(e){
   const msg = erroYouTube(e && e.data);
   $('tv-ve-msg').textContent = msg; $('tv-video-erro').hidden = false;
@@ -2323,7 +2412,7 @@ function tvResultado(m){
   const id = ++tvRevelaId;
   if(!tvAoVivo || tvAoVivo.de===m.de){ tvAoVivo = null; setTimeout(tvAnunciar, 200); }   // palco livre pro próximo
   try{ tvPlayer && tvPlayer.pauseVideo(); }catch(e){}
-  $('tv-go').hidden = true;
+  $('tv-go').hidden = true; $('tvr-excluir').hidden = true;
   tvTela('res');
   $('tvr-nome').textContent = m.nome || '';
   $('tvr-selo').hidden = true; $('tvr-coment').textContent=''; $('tvr-dica').textContent=''; $('tvr-placar').hidden = true; $('tvr-bars').hidden = true;
@@ -2337,7 +2426,9 @@ function tvResultado(m){
     return;
   }
   const r = m.r, fx = faixa(r.nota);
-  const rank = tvLerRank(); rank.push({nome:m.nome, nota:r.nota, musica:m.musica||'', af:r.af, es:r.es, en:r.en, desafio:m.desafio||''});
+  const rid = m.rid || Math.random().toString(36).slice(2,8); tvUltimaRid = rid;
+  $('tvr-excluir').hidden = false; $('tvr-excluir').textContent = 'Excluir esta música'; $('tvr-excluir').classList.remove('confirma'); delete $('tvr-excluir').dataset.confirma;
+  const rank = tvLerRank(); rank.push({rid, de:m.de||'', nome:m.nome, nota:r.nota, musica:m.musica||'', af:r.af, es:r.es, en:r.en, desafio:m.desafio||''});
   // palpites: quem chegou mais perto ganha 10 pontos; acerto em cheio vale 20
   let palpTxt = '';
   if(m.rodada && m.rodada===tvRodada){
@@ -2349,7 +2440,7 @@ function tvResultado(m){
       const melhor = lista[0], dif = Math.abs(melhor.v - r.nota);
       ganhadores = [melhor.nome];
       pts = dif===0 ? 20 : 10;
-      rank.push({nome:melhor.nome, nota:pts, tipo:'palpite'});
+      rank.push({rid, nome:melhor.nome, nota:pts, tipo:'palpite'});
       palpTxt = (dif===0 ? 'Na mosca! ' : 'Melhor palpite: ') + melhor.nome + ' chutou ' + melhor.v + ' (+' + pts + ' pontos)';
       if(lista.length > 1) palpTxt += '  ·  ' + lista.slice(1,4).map(p => p.nome + ' ' + p.v).join(' · ');
     }
@@ -2410,6 +2501,7 @@ function iniciarTV(){
     if(m.t==='oi'){ const novo = !tvNaSala.has(m.de); tvNaSala.set(m.de, m.nome || tvNaSala.get(m.de) || ''); tvSala(); tvAnunciar(); setTimeout(tvMandarRank, 400); if(novo) tvAvisoEntrada(m.nome); }
     if(m.t==='zerar'){ tvNovaNoite(true); }
     if(m.t==='play'){ if(m.nome) tvNaSala.set(m.de, m.nome); tvSala(); tvRevelaId++; tvRodada = m.palpite ? m.rodada : ''; tvPalpites = new Map(); tvAoVivo = {de:m.de, nome:m.nome||'', rodada:m.rodada||'', palpite:!!(m.palpite && m.rodada), desde:Date.now()}; tvMostrarPalpites(); tvTocar(m); tvAnunciar(); }
+    if(m.t==='excluir' && m.rid) tvExcluir(m.rid, m.nome);
     if(m.t==='palpite' && m.rodada && m.rodada===tvRodada){ tvPalpites.set(m.de, {nome:m.nome, v:Math.max(1, Math.min(100, +m.v||1)), t:Date.now()}); if(m.nome) tvNaSala.set(m.de, m.nome); tvMostrarPalpites(); }
     if(m.t==='stop'){ try{ tvPlayer && tvPlayer.pauseVideo(); }catch(e){} }
     if(m.t==='result'){ tvResultado(m); }
@@ -2423,6 +2515,9 @@ function iniciarTV(){
     if(sala.conns.length) salaEnviar({t:'tv', pessoas:tvPessoas(), aoVivo: tvAoVivo ? {de:tvAoVivo.de, nome:tvAoVivo.nome, rodada:tvAoVivo.rodada, palpite:tvAoVivo.palpite} : null}, true);
   }, 10000);
   $('tvrk-total').onclick = () => { tvRankModo='total'; tvRank(); };
+  $('tv-ger').onclick = () => { $('tv-gerenciar').hidden = false; tvGerenciar(); };
+  $('tvg-fechar').onclick = () => { $('tv-gerenciar').hidden = true; };
+  $('tvr-excluir').onclick = () => doisToques($('tvr-excluir'), 'Toque de novo pra excluir', () => tvExcluir(tvUltimaRid));
   $('tvrk-melhor').onclick = () => { tvRankModo='melhor'; tvRank(); };
   // alterna sozinho entre as duas visões, pra quem está só olhando a TV
   clearInterval(tvRankAuto); tvRankAuto = setInterval(() => { if(!$('tv-palco').hidden || !$('tv-res').hidden) return; tvRankModo = tvRankModo==='total' ? 'melhor' : 'total'; tvRank(); }, 12000);
