@@ -87,7 +87,8 @@ input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(-
 .av-txt b{font:400 18px var(--poster);text-transform:uppercase;letter-spacing:.02em}
 .av-btn{appearance:none;border:0;background:var(--ink);color:var(--spot);font:700 14px var(--body);padding:9px 12px;border-radius:999px;cursor:pointer;flex:none}
 .tv-aviso{position:fixed;left:50%;top:3vh;z-index:26;transform:translateX(-50%);background:var(--spot);color:var(--ink);font:400 2.6vw var(--poster);text-transform:uppercase;letter-spacing:.02em;padding:1.6vh 3vw;border-radius:999px;box-shadow:0 1vh 4vh rgba(0,0,0,.5)}
-.tv-aviso.on{animation:carimbo .45s cubic-bezier(.2,1.6,.4,1) both}
+.tv-aviso.on{animation:avisoTopo .45s cubic-bezier(.2,1.5,.4,1) both}
+@keyframes avisoTopo{from{transform:translate(-50%,-30px) scale(.9);opacity:0}to{transform:translate(-50%,0) scale(1);opacity:1}}
 .instalar{display:block;width:100%;padding:14px;font-size:15px;border-color:var(--spot);color:var(--fg)}
 @media (min-width:900px){#s-boas>.instalar{grid-column:1;grid-row:3;justify-self:start;width:auto}#s-boas>.boas-rodape{grid-row:4}}
 .palp-pedido{position:fixed;top:0;right:0;bottom:0;left:0;z-index:40;display:grid;place-items:center;padding:16px;background:rgba(19,8,9,.82);backdrop-filter:blur(4px)}
@@ -98,6 +99,14 @@ input:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(-
 .pp-nota{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center}
 .pp-nota input{text-align:center;font:400 54px var(--poster);padding:6px;background:var(--bg);border:1px solid var(--line);border-radius:14px;color:var(--fg);width:100%}
 .pp-nota .mini{padding:14px 16px;font-size:16px}
+#pp-barra{width:100%;accent-color:var(--spot);height:34px;margin:0}
+.pp-escala{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:-10px}
+.palp-aviso{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:45;transform:translateX(-50%);width:min(420px,calc(100% - 32px));background:var(--panel);border:1px solid var(--gold);border-radius:18px;padding:14px 16px;display:flex;flex-direction:column;gap:4px;box-shadow:0 14px 40px rgba(0,0,0,.6);animation:avisoEntra .45s cubic-bezier(.2,1.5,.4,1) both}
+@keyframes avisoEntra{from{transform:translate(-50%,30px) scale(.9);opacity:0}to{transform:translate(-50%,0) scale(1);opacity:1}}
+.palp-aviso small{font:600 11px var(--body);letter-spacing:.18em;text-transform:uppercase;color:var(--gold)}
+.palp-aviso b{font:400 24px/1.05 var(--poster);text-transform:uppercase}
+.palp-aviso span{font-size:14px;color:var(--muted)}
+.palp-aviso.ganhei{border-color:var(--good);background:#13261c}
 .sala-gente{display:flex;flex-wrap:wrap;gap:6px}
 .sala-gente span{background:var(--bg);border:1px solid var(--line);border-radius:999px;padding:4px 10px;font-size:13px}
 .tvr-palp{margin:0;font:600 1.7vw var(--body);color:var(--gold)}
@@ -910,13 +919,16 @@ details.ajuda ol{margin:0;padding-left:20px;display:flex;flex-direction:column;g
     <p class="pp-pre">Palpite da sala</p>
     <h3 id="pp-tit">Qual nota <span id="pp-cantor"></span> vai tirar?</h3>
     <div class="field"><label for="pp-nome">Seu nome</label><input id="pp-nome" type="text" maxlength="20" autocomplete="off" placeholder="Ex.: Tia Rosa"></div>
-    <div class="pp-nota"><button type="button" class="mini" id="pp-menos" aria-label="Diminuir">−5</button><input id="pp-valor" type="number" min="0" max="100" inputmode="numeric" value="70" aria-label="Seu palpite de nota"><button type="button" class="mini" id="pp-mais" aria-label="Aumentar">+5</button></div>
+    <div class="pp-nota"><button type="button" class="mini" id="pp-menos" aria-label="Diminuir 1">−1</button><input id="pp-valor" type="number" min="1" max="100" step="1" inputmode="numeric" value="70" aria-label="Seu palpite de nota"><button type="button" class="mini" id="pp-mais" aria-label="Aumentar 1">+1</button></div>
+    <input type="range" id="pp-barra" min="1" max="100" step="1" value="70" aria-label="Arraste para escolher a nota">
+    <div class="pp-escala" aria-hidden="true"><span>1</span><span>50</span><span>100</span></div>
     <p class="err" id="pp-erro" hidden></p>
     <button type="button" class="btn" id="pp-enviar">Enviar palpite</button>
     <p class="hint" id="pp-ok" hidden></p>
     <button type="button" class="mini" id="pp-fechar">Agora não</button>
   </div>
 </div>
+<div class="palp-aviso" id="palp-aviso" hidden role="status"><small>Resultado dos palpites</small><b id="pa-tit"></b><span id="pa-sub"></span></div>
 <canvas id="confete" hidden></canvas>
 
 <div class="go" id="go" hidden><div class="go-t" id="go-nome"></div><div class="go-n" id="go-n">3</div><div class="go-s" id="go-s">Prepare a voz!</div></div>
@@ -2041,7 +2053,7 @@ function abrirPedidoPalpite(m){
   if(!mesmo){
     $('pp-nome').value = meuNome();
     const meu = meusPalpites[m.rodada];
-    $('pp-valor').value = meu!=null ? meu : 70;
+    ppValor(meu!=null ? meu : 70);
     $('pp-erro').hidden = true; $('pp-ok').hidden = meu==null; $('pp-enviar').hidden = false;
     $('pp-enviar').textContent = meu!=null ? 'Mudar palpite' : 'Enviar palpite';
     if(meu!=null) $('pp-ok').textContent = 'Seu palpite: ' + meu + '. Dá pra mudar até a música acabar.';
@@ -2067,13 +2079,17 @@ function atualizarAoVivo(){
   if(pode && meu==null && !dispensados[av.rodada] && $('palp-pedido').hidden && tela!=='live') abrirPedidoPalpite(av);
 }
 $('av-palpite').onclick = () => { if(sala.aoVivo) { $('palp-pedido').hidden = true; abrirPedidoPalpite(sala.aoVivo); } };
-$('pp-menos').onclick = () => { $('pp-valor').value = Math.max(0, (parseInt($('pp-valor').value,10)||0) - 5); };
-$('pp-mais').onclick = () => { $('pp-valor').value = Math.min(100, (parseInt($('pp-valor').value,10)||0) + 5); };
+function ppValor(v){ v = Math.max(1, Math.min(100, Math.round(v)||1)); $('pp-valor').value = v; $('pp-barra').value = v; return v; }
+$('pp-menos').onclick = () => ppValor((parseInt($('pp-valor').value,10)||70) - 1);
+$('pp-mais').onclick = () => ppValor((parseInt($('pp-valor').value,10)||70) + 1);
+$('pp-barra').addEventListener('input', () => { $('pp-valor').value = $('pp-barra').value; });
+$('pp-valor').addEventListener('input', () => { const v = parseInt($('pp-valor').value,10); if(v>=1 && v<=100) $('pp-barra').value = v; });
+$('pp-valor').addEventListener('change', () => ppValor(parseInt($('pp-valor').value,10)));
 $('pp-fechar').onclick = () => { $('palp-pedido').hidden = true; if(pedidoRodada) dispensados[pedidoRodada] = true; };
 $('pp-enviar').onclick = () => {
   const nome = $('pp-nome').value.trim(), v = parseInt($('pp-valor').value,10);
   if(!nome){ $('pp-erro').textContent='Escreva seu nome pra ganhar os pontos.'; $('pp-erro').hidden=false; return; }
-  if(isNaN(v) || v<0 || v>100){ $('pp-erro').textContent='O palpite vai de 0 a 100.'; $('pp-erro').hidden=false; return; }
+  if(isNaN(v) || v<1 || v>100){ $('pp-erro').textContent='Escolha um número de 1 a 100.'; $('pp-erro').hidden=false; return; }
   try{ localStorage.setItem('cantai-eu', nome); }catch(e){}
   salaEnviar({t:'palpite', rodada:pedidoRodada, nome, v});
   meusPalpites[pedidoRodada] = v; atualizarAoVivo();
@@ -2094,13 +2110,29 @@ function desempacotarRank(l){
 }
 function aplicarPalpitesDaSala(m){
   if(!m.ganhadores) return;
+  // aviso pra todo mundo (menos quem cantou, que vê a lista no resultado)
+  if(m.rodada!==salaRodada){
+    const g = m.ganhadores[0], eu = meusPalpites[m.rodada];
+    const el = $('palp-aviso');
+    if(!g){ $('pa-tit').textContent = 'Ninguém palpitou'; $('pa-sub').textContent = (m.cantor||'O cantor') + ' tirou ' + m.nota + '.'; }
+    else {
+      const venc = m.lista.find(p=>p.nome===g) || {v:'?'};
+      const ganhei = eu!=null && venc.v===eu && g===meuNome();
+      $('pa-tit').textContent = ganhei ? 'Você acertou mais perto! +' + m.pts : (m.pts===20 ? 'Na mosca: ' : 'Melhor palpite: ') + g;
+      $('pa-sub').textContent = (m.cantor||'O cantor') + ' tirou ' + m.nota + ' · ' + (ganhei ? 'você chutou ' + eu : g + ' chutou ' + venc.v + ' e ganhou +' + m.pts + (eu!=null ? ' · você chutou ' + eu : ''));
+      el.classList.toggle('ganhei', ganhei);
+      if(ganhei){ try{ confete(); fanfarra('estrela'); }catch(e){} }
+    }
+    el.hidden = false; el.style.animation='none'; void el.offsetWidth; el.style.animation='';
+    clearTimeout(aplicarPalpitesDaSala.t); aplicarPalpitesDaSala.t = setTimeout(() => { el.hidden = true; }, 7000);
+  }
   if(m.rodada && m.rodada===salaRodada && tela==='res'){
     const ul=$('res-palp-lista'); ul.textContent='';
     if(!m.lista.length){ const li=document.createElement('li'); li.textContent='Ninguém mandou palpite dessa vez.'; ul.appendChild(li); }
-    m.lista.slice().sort((a,b)=>Math.abs(a.v-m.nota)-Math.abs(b.v-m.nota)).forEach(p=>{
+    m.lista.forEach(p=>{   // já vem em ordem: o melhor primeiro
       const li=document.createElement('li'); const g=m.ganhadores.includes(p.nome);
       if(g) li.className='ganhou';
-      const a=document.createElement('span'); a.textContent=p.nome + (g?' +' + m.pts + ' pontos!':'');
+      const a=document.createElement('span'); a.textContent=p.nome + (g?' · melhor palpite! +' + m.pts:'');
       const b=document.createElement('span'); b.textContent='chutou ' + p.v;
       li.append(a,b); ul.appendChild(li);
     });
@@ -2281,14 +2313,16 @@ function tvResultado(m){
     const lista = [...tvPalpites.values()];
     let ganhadores = [], pts = 0;
     if(lista.length){
-      const dif = Math.min(...lista.map(p=>Math.abs(p.v-r.nota)));
-      ganhadores = [...new Set(lista.filter(p=>Math.abs(p.v-r.nota)===dif).map(p=>p.nome))];
+      // só um vence: o mais perto da nota; se empatar, quem palpitou primeiro
+      lista.sort((a,b) => (Math.abs(a.v-r.nota) - Math.abs(b.v-r.nota)) || (a.t - b.t));
+      const melhor = lista[0], dif = Math.abs(melhor.v - r.nota);
+      ganhadores = [melhor.nome];
       pts = dif===0 ? 20 : 10;
-      ganhadores.forEach(n => rank.push({nome:n, nota:pts, tipo:'palpite'}));
-      const um = lista.find(p=>p.nome===ganhadores[0]);
-      palpTxt = (dif===0 ? 'Na mosca! ' : 'Palpite mais perto: ') + ganhadores.join(' e ') + ' (chutou ' + um.v + ') +' + pts + ' pontos';
+      rank.push({nome:melhor.nome, nota:pts, tipo:'palpite'});
+      palpTxt = (dif===0 ? 'Na mosca! ' : 'Melhor palpite: ') + melhor.nome + ' chutou ' + melhor.v + ' (+' + pts + ' pontos)';
+      if(lista.length > 1) palpTxt += '  ·  ' + lista.slice(1,4).map(p => p.nome + ' ' + p.v).join(' · ');
     }
-    salaEnviar({t:'palpites-res', rodada:m.rodada, nota:r.nota, lista, ganhadores, pts});
+    salaEnviar({t:'palpites-res', rodada:m.rodada, nota:r.nota, cantor:m.nome||'', lista:lista.map(p=>({nome:p.nome, v:p.v})), ganhadores, pts});
     tvRodada = '';
   }
   tvSalvarRank(rank);
@@ -2345,7 +2379,7 @@ function iniciarTV(){
     if(m.t==='oi'){ const novo = !tvNaSala.has(m.de); tvNaSala.set(m.de, m.nome || tvNaSala.get(m.de) || ''); tvSala(); tvAnunciar(); setTimeout(tvMandarRank, 400); if(novo) tvAvisoEntrada(m.nome); }
     if(m.t==='zerar'){ tvNovaNoite(true); }
     if(m.t==='play'){ if(m.nome) tvNaSala.set(m.de, m.nome); tvSala(); tvRevelaId++; tvRodada = m.palpite ? m.rodada : ''; tvPalpites = new Map(); tvAoVivo = {de:m.de, nome:m.nome||'', rodada:m.rodada||'', palpite:!!(m.palpite && m.rodada), desde:Date.now()}; tvMostrarPalpites(); tvTocar(m); tvAnunciar(); }
-    if(m.t==='palpite' && m.rodada && m.rodada===tvRodada){ tvPalpites.set(m.de, {nome:m.nome, v:m.v}); if(m.nome) tvNaSala.set(m.de, m.nome); tvMostrarPalpites(); }
+    if(m.t==='palpite' && m.rodada && m.rodada===tvRodada){ tvPalpites.set(m.de, {nome:m.nome, v:Math.max(1, Math.min(100, +m.v||1)), t:Date.now()}); if(m.nome) tvNaSala.set(m.de, m.nome); tvMostrarPalpites(); }
     if(m.t==='stop'){ try{ tvPlayer && tvPlayer.pauseVideo(); }catch(e){} }
     if(m.t==='result'){ tvResultado(m); }
   }, () => { tvAnunciar(); setTimeout(tvMandarRank, 300); });
